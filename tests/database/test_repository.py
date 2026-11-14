@@ -2738,7 +2738,7 @@ class TestSchemaConcordance:
 
     ``create_*_table`` remain for custom table names (and the integration
     tests), which the migrations cannot create. Both are built from separate
-    sources — SQL files and the column registries of ``repository.py`` — so a
+    sources — SQL files and the column registries of ``_schema.py`` — so a
     column added to one and forgotten in the other fails here.
     """
 
@@ -2812,7 +2812,7 @@ class TestSchemaConcordance:
                     "only in create_*_table": sorted(created - migrated),
                 }
         assert not differences, (
-            "Registries of repository.py and SQL migrations differ "
+            "Registries of _schema.py and SQL migrations differ "
             f"(add the missing migration or registry column): {differences}"
         )
 

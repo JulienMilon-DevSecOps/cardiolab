@@ -33,6 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Docs: migration guide (reference schema, upgrading custom-named tables), training
   sessions page (`run_migrations()` instead of `create_training_sessions_table()`).
 
+### Changed — `database/repository.py` split by role (internal, no change for users)
+
+* The 2 980-line module is split into sibling modules of `cardiolab/database/`:
+  `repository.py` (connection, factory, migrations, generic operations — 350 lines),
+  `_schema.py` (column registries), `_rows.py` (row conversions, `OrthostaticRecord`),
+  `_tables.py` (table specifications, query builders, adapters), and three mixins of
+  `HRVRepository`: `_protocols.py`, `_sessions.py`, `_profiles.py`. No file is over 670 lines.
+* Code moved, not changed: the 62 methods of `HRVRepository` and the 59 module-level names
+  were checked identical to the previous version. Imports from
+  `cardiolab.database.repository` (including `OrthostaticRecord` and
+  `USER_DATA_TABLE_ATTRS`) and the logger name `cardiolab.database.repository` are kept.
+* Module and class docstrings now use `run_migrations()`; migration guide: where each part
+  lives.
+
 ## [0.10.0] - 2026-11-13
 
 ### Added — HRmax field test and HRmax observed in sessions
