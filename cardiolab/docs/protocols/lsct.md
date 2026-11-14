@@ -69,6 +69,11 @@ compare_lsct(result, previous_tests).interpretation      # 'improving', 'stable'
 `start_sec` is the start of stage 1 in the file. With series from another source,
 `lsct(time_sec, heart_rate, power, hr_max, ...)`.
 
+Charts (`cardiolab.visualization.lsct_plots`):
+`plot_lsct_session(time_sec, heart_rate, power, result)` — heart rate and power during
+one test; `plot_lsct_evolution(results)` — power of stages 2 and 3 and HRR60, test after
+test.
+
 ## Computed metrics
 
 | Field | Description |

@@ -100,8 +100,8 @@ periodogram is evaluated from 1/(4T) to 0.5 Hz with a step of 1/(4T) (T = record
 duration), and scaled to a one-sided PSD in ms²/Hz (integrated power = variance).
 
 **When to use**:
-- Irregular series: recordings with removed beats or gaps, pulse rate from PPG
-  (planned for v0.9.0).
+- Irregular series: recordings with removed beats or gaps, pulse intervals from PPG
+  (`PPGSignal`, v0.9.0 — Lomb-Scargle is its default).
 - As an interpolation-free cross-check of Welch and AR.
 
 **Limitation**: no taper — strong VLF power leaks slightly into the LF band.

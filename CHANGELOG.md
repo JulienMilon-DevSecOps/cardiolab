@@ -47,6 +47,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Module and class docstrings now use `run_migrations()`; migration guide: where each part
   lives.
 
+### Fixed — examples and documentation
+
+* `examples/01_setup_database.py` failed (`repo.conn` does not exist): now
+  `repo.run_migrations()`; lists the 13 tables.
+* `docs/sensors/garmin.md`, `docs/sensors/hrv4training.md`: the snippets imported
+  `compute_time_domain`, which does not exist — now `rmssd()` / `sdnn()` from
+  `cardiolab.features`.
+* Broken links: `docs/visualization/` → `examples/` scripts, `examples/README.md` →
+  `cardiolab/docs/visualization/`; `example/` renamed `examples/` in the examples README.
+* Out-of-date text: README (ten protocols, plot modules of the exercise tests and of the
+  anomaly / trend charts, PPG in the sensors table), `features/frequency_domain.md` (PPG no
+  longer « planned »), `training_load/sports.md` (session RPE no longer « planned »; HRmax
+  stored per sport), `protocols/lsct.md` (its two charts).
+* Checked: every `cardiolab` name used in the examples, notebooks, docs and README exists;
+  the 11 examples without a database and notebooks 01 and 05 run without error.
+
 ## [0.10.0] - 2026-11-13
 
 ### Added — HRmax field test and HRmax observed in sessions
