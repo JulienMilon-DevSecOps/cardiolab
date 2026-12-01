@@ -1263,5 +1263,5 @@ fig = plot_coherence_mini(rr, coherence_result)
 ---
 
 - [`docs/protocols/cardiac_drift.md`](../protocols/cardiac_drift.md) — cardiac drift protocol and thresholds
-- [`example/09_rr_signal_plots.py`](../../../../example/09_rr_signal_plots.py) — demonstration of all 5 RR signal functions
-- [`example/10_resting_evolution_plots.py`](../../../../example/10_resting_evolution_plots.py) — complete worked example for sections 6 and 7
+- [`examples/09_rr_signal_plots.py`](../../../examples/09_rr_signal_plots.py) — demonstration of all 5 RR signal functions
+- [`examples/10_resting_evolution_plots.py`](../../../examples/10_resting_evolution_plots.py) — complete worked example for sections 6 and 7

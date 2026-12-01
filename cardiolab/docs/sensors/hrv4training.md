@@ -119,7 +119,7 @@ for rec in records:
 ### Compute full HRV features / Calculer les features HRV complètes
 
 ```python
-from cardiolab.features.time_domain import compute_time_domain
+from cardiolab.features import rmssd
 from cardiolab.sensors_tools.hrv4training import parse_hrv4training_csv, to_rrseries
 
 records = parse_hrv4training_csv("datasets/raw/hrv4training/hrv4training_export.csv")
@@ -127,8 +127,7 @@ records = parse_hrv4training_csv("datasets/raw/hrv4training/hrv4training_export.
 for rec in records:
     if rec["rr_intervals"]:
         rr, report = to_rrseries(rec).correct_artifacts()
-        features = compute_time_domain(rr)
-        print(f"{rec['date']} — RMSSD recomputed: {features.rmssd:.1f} ms")
+        print(f"{rec['date']} — RMSSD recomputed: {rmssd(rr):.1f} ms")
 ```
 
 ---

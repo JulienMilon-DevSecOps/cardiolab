@@ -205,6 +205,8 @@ French labels:
 | `spectral_plots`, `nonlinear_plots` | Power spectrum, LF/HF, radar; Poincaré, DFA α1 |
 | `resting_plots`, `monitoring_plots` | RMSSD and readiness over time; 7-day lnRMSSD monitoring |
 | `orthostatic_plots`, `coherence_plots`, `hrr_plots`, `drift_plots`, `vo2max_plots` | One set per protocol: single test and evolution |
+| `dfa_threshold_plots`, `lsct_plots`, `hr_max_plots` | Exercise tests: DFA α1 and thresholds, training zones; LSCT session and evolution; HRmax test and HRmax over time per sport |
+| `statistical_plots` | Unusual days (anomaly timeline), trend line with its 95 % band |
 | `training_load_plots` | ATL / CTL / freshness, load per sport |
 | `dashboard_plots` | One-page dashboards: per session, per protocol, heatmap over time |
 
@@ -269,6 +271,7 @@ recomputes the whole history (dry run first).
 | HRV4Training | `.csv` | `parse_hrv4training_csv()` | — |
 | Garmin | `.fit`, `.csv` | `parse_garmin_fit()`, `parse_garmin_csv()` | `garmin` |
 | Apple Health | `export.xml` (SDNN only — Apple does not export beat intervals) | `parse_apple_health_export()` | — |
+| Raw pulse wave (PPG: phone camera, optical sensor with a logger) — at rest only | `.csv` | `parse_ppg_csv()` → `PPGSignal.to_rr()` | — |
 
 A chest strap gives the most accurate intervals. Recording guides per sensor:
 [`docs/sensors/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/sensors).
@@ -293,7 +296,7 @@ A chest strap gives the most accurate intervals. Recording guides per sensor:
 | Topic | Where |
 |-------|-------|
 | HRV metrics, artefact correction, signal quality | [`docs/features/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/features) |
-| The eight protocols | [`docs/protocols/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/protocols) |
+| The ten protocols | [`docs/protocols/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/protocols) |
 | Readiness, monitoring, trends | [`docs/analytics/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/analytics) |
 | Training load, load methods, RPE guide, sports | [`docs/training_load/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/training_load) |
 | Reading the charts | [`docs/visualization/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/visualization) |
