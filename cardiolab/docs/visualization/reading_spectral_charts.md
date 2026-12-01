@@ -212,4 +212,4 @@ shift) can indicate an irregular training event, illness, or sensor issue.
 - [`docs/visualization/reading_charts.md`](reading_charts.md) — guide for time-domain RR charts
 - [`docs/features/frequency_domain.md`](../features/frequency_domain.md) — LF, HF, LF/HF definitions
 - [`docs/hrv_interpretations.md`](../hrv_interpretations.md) — full HRV interpretation guide
-- [`example/11_spectral_plots.py`](../../../../example/11_spectral_plots.py) — demonstration of all 5 spectral functions
+- [`examples/11_spectral_plots.py`](../../../examples/11_spectral_plots.py) — demonstration of all 5 spectral functions

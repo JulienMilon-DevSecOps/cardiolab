@@ -5,7 +5,7 @@ signal RR, protocoles HRV, analytics, visualisation, base de données PostgreSQL
 et pipelines complets.
 
 ```
-example/
+examples/
 ├── .env.example              ← template à copier en .env (requis pour les scripts DB)
 │
 │   ── 1. Signal ───────────────────────────────────────────────────────────────
@@ -48,7 +48,7 @@ example/
 Copie le fichier template et remplis tes paramètres PostgreSQL :
 
 ```bash
-cp example/.env.example .env
+cp examples/.env.example .env
 ```
 
 ```env
@@ -174,7 +174,7 @@ python examples/16_reprocess_history.py --apply    # écriture
 - `trimp_hrv_based()` et `trimp_banister()` — deux méthodes de calcul du TRIMP.
 - Construction d'un historique synthétique de 90 jours.
 - `TrainingLoad.from_sessions()` → ATL, CTL, TSB.
-- Sauvegarde des 3 figures dans `example/figures/`.
+- Sauvegarde des 3 figures dans `examples/figures/`.
 
 | Figure | Contenu |
 |---|---|
@@ -221,7 +221,7 @@ python examples/16_reprocess_history.py --apply    # écriture
 | `11_05_hrv_radar.png` | Radar HRV — 5 métriques |
 | `11_06_spectral_heatmap.png` | Heatmap sessions × bandes |
 
-Voir [`docs/visualization/`](../docs/visualization/) pour les guides de lecture.
+Voir [`docs/visualization/`](../cardiolab/docs/visualization/) pour les guides de lecture.
 
 ---
 

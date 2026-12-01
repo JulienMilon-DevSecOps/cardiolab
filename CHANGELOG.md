@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed — shared helpers (internal, no change for users)
+
+* `cardiolab.visualization._common`: the argument checks copied in the plotting modules
+  (`_validate_rr`, `_validate_result`, `_validate_results_list`, `_validate_features_list`,
+  2 to 4 copies each) become `check_type`, `check_list` and `check_rr`; `_default_labels`
+  (6 copies) becomes `default_labels`; the label helper `_t` (2 copies) becomes `text`; the
+  colours `_DARK` and `_GRAY`, redefined in 14 and 13 modules, become `DARK` and `GRAY`.
+  Error messages are unchanged.
+* `cardiolab.reporting._core.validate_list` replaces the 7 copies of `_validate_list` in
+  the table modules (the one in `reporting/orthostatic.py` was never called).
+* Tests: the 6 identical `_validate_list` test blocks become `tests/reporting/test_core.py`;
+  new `tests/visualization/test_common.py`.
+* About 150 lines less in the package and 50 in the tests; above all, one definition of each
+  check instead of up to seven.
+
+### Changed — migrations as the reference schema
+
+* The SQL migrations are the reference schema. The `create_*_table()` methods stay (they
+  are the only way to create tables under custom names, and the integration tests use
+  them), but are now **checked against the migrations**: the integration test
+  `TestSchemaConcordance` runs every migration and every `create_*_table()` in a temporary
+  schema and fails when a column or a type differs (checked: a column added to a registry
+  without a migration is reported with its table). Both agree today.
+* Docs: migration guide (reference schema, upgrading custom-named tables), training
+  sessions page (`run_migrations()` instead of `create_training_sessions_table()`).
+
+### Changed — `database/repository.py` split by role (internal, no change for users)
+
+* The 2 980-line module is split into sibling modules of `cardiolab/database/`:
+  `repository.py` (connection, factory, migrations, generic operations — 350 lines),
+  `_schema.py` (column registries), `_rows.py` (row conversions, `OrthostaticRecord`),
+  `_tables.py` (table specifications, query builders, adapters), and three mixins of
+  `HRVRepository`: `_protocols.py`, `_sessions.py`, `_profiles.py`. No file is over 670 lines.
+* Code moved, not changed: the 62 methods of `HRVRepository` and the 59 module-level names
+  were checked identical to the previous version. Imports from
+  `cardiolab.database.repository` (including `OrthostaticRecord` and
+  `USER_DATA_TABLE_ATTRS`) and the logger name `cardiolab.database.repository` are kept.
+* Module and class docstrings now use `run_migrations()`; migration guide: where each part
+  lives.
+
+### Fixed — examples and documentation
+
+* `examples/01_setup_database.py` failed (`repo.conn` does not exist): now
+  `repo.run_migrations()`; lists the 13 tables.
+* `docs/sensors/garmin.md`, `docs/sensors/hrv4training.md`: the snippets imported
+  `compute_time_domain`, which does not exist — now `rmssd()` / `sdnn()` from
+  `cardiolab.features`.
+* Broken links: `docs/visualization/` → `examples/` scripts, `examples/README.md` →
+  `cardiolab/docs/visualization/`; `example/` renamed `examples/` in the examples README.
+* Out-of-date text: README (ten protocols, plot modules of the exercise tests and of the
+  anomaly / trend charts, PPG in the sensors table), `features/frequency_domain.md` (PPG no
+  longer « planned »), `training_load/sports.md` (session RPE no longer « planned »; HRmax
+  stored per sport), `protocols/lsct.md` (its two charts).
+* Checked: every `cardiolab` name used in the examples, notebooks, docs and README exists;
+  the 11 examples without a database and notebooks 01 and 05 run without error.
+
 ## [0.10.0] - 2026-11-13
 
 ### Added — HRmax field test and HRmax observed in sessions

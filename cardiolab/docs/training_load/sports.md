@@ -95,9 +95,11 @@ rewrites stored values). Charts still colour them correctly through
 | `plot_trimp_history()` | Bar colours by sport; a stored name that is not a code (`"Course à pied"`) gets its sport colour, an unknown sport gets the `other` colour, a session without sport keeps the default colour; `sport_colors` still overrides |
 | `labels.py` | Keys `sport_<code>` and `sport_family_<code>` in `LABELS_EN` / `LABELS_FR` — e.g. French legend with `labels=LABELS_FR` |
 
-Sport has **no effect on the load calculation**: the TRIMP methods
-(`trimp_hrv_based`, `trimp_banister`) are the same for every sport. An
-effort-based load valid for all sports (session RPE) is planned for v0.5.0.
+Sport has **no effect on the load calculation**: the three load methods
+(`trimp_hrv_based`, `trimp_banister`, `trimp_session_rpe`) are the same for every
+sport. The effort-based load (session RPE, v0.5.0) suits every sport, strength and team
+sports included. Sport matters for **HRmax**, stored per sport (v0.10.0 — usually 5–10 bpm
+lower on the bike than running).
 
 ---
 

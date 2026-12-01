@@ -119,12 +119,11 @@ Timestamp,RR Interval (ms),HR (bpm)
 ### Read RR intervals from FIT / Lire les intervalles RR depuis un FIT
 
 ```python
+from cardiolab.features import rmssd, sdnn
 from cardiolab.sensors_tools.garmin import parse_garmin_fit
-from cardiolab.features.time_domain import compute_time_domain
 
 rr, report = parse_garmin_fit("datasets/raw/garmin/activity.fit").correct_artifacts()
-features = compute_time_domain(rr)
-print(f"RMSSD : {features.rmssd:.1f} ms | SDNN : {features.sdnn:.1f} ms")
+print(f"RMSSD : {rmssd(rr):.1f} ms | SDNN : {sdnn(rr):.1f} ms")
 ```
 
 ### Read RR intervals from CSV / Lire les intervalles RR depuis un CSV

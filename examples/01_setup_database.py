@@ -1,9 +1,10 @@
 """Initialize the PostgreSQL database — run this script only once.
 
-Applies all pending SQL migrations to create the full cardiolab schema:
+Applies all pending SQL migrations to create the full cardiolab schema (13 tables):
 ``hrv_features``, ``hrv_orthostatic``, ``hrv_coherence``, ``hrv_hrr``,
-``hrv_drift``, ``hrv_vo2max``, ``hrv_raw_sessions``, ``hrv_training_sessions``,
-``user_profiles``.
+``hrv_drift``, ``hrv_vo2max``, ``hrv_dfa_thresholds``, ``hrv_lsct``,
+``hrv_autonomic_tests``, ``hrv_hr_max_tests``, ``hrv_raw_sessions``,
+``hrv_training_sessions``, ``user_profiles``.
 
 Re-running the script is safe: migrations are idempotent and already-applied
 versions are skipped.
@@ -28,7 +29,7 @@ import uuid
 
 from dotenv import load_dotenv
 
-from cardiolab.database import HRVRepository, run_migrations
+from cardiolab.database import HRVRepository
 
 load_dotenv()
 
@@ -38,7 +39,7 @@ def setup_database() -> None:
     print("=== cardiolab — database setup ===\n")
 
     with HRVRepository.from_env() as repo:
-        applied = run_migrations(repo.conn)
+        applied = repo.run_migrations()
 
     if applied:
         print(f"Applied {len(applied)} migration(s):")

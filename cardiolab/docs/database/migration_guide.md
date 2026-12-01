@@ -84,11 +84,25 @@ conn.close()
 
 ---
 
+## Reference schema and `create_*_table`
+
+The **migrations are the reference schema**: create and upgrade a database with
+`run_migrations()` only.
+
+The `create_*_table()` methods build each table from the column registries of
+`cardiolab/database/_schema.py`, at the latest schema. They exist for **custom table names** (below)
+and for the integration tests. Since v0.11.0, the integration test
+`TestSchemaConcordance` creates every table both ways in a temporary schema and fails
+when a column or a type differs — a column added to a registry without its migration,
+or the other way round.
+
 ## Custom table names
 
 If you configured non-default table names when initialising `HRVRepository`,
 the SQL migration files use the default names (`hrv_features`, `hrv_orthostatic`,
-etc.). You will need to run the SQL manually against your custom table names, or
+etc.). `create_*_table()` creates a missing custom table at the latest schema, but
+does nothing on an existing one (`CREATE TABLE IF NOT EXISTS`): to upgrade it, run the
+`ALTER TABLE` statements of the new migrations manually against your table names, or
 subclass `HRVRepository` and override `run_migrations`.
 
 ---
@@ -112,31 +126,46 @@ ALTER TABLE hrv_features ADD COLUMN IF NOT EXISTS my_column FLOAT;
 ## Adding a protocol table (contributors)
 
 Since v0.3.3, every protocol table keyed by `UNIQUE(user_id, date)` is described
-by a `_ProtocolTable` specification in `cardiolab/database/repository.py`; the
-generic `HRVRepository._create`, `_upsert` and `_select` methods do the SQL.
-Adding a protocol therefore takes five small steps:
+by a `_ProtocolTable` specification; the generic `HRVRepository._create`, `_upsert`
+and `_select` methods do the SQL. Since v0.11.0 the code is split by role in
+`cardiolab/database/`:
 
-1. **Column registry** — `_MYPROTO_COLUMNS = {"user_id": "TEXT NOT NULL",
+| File | Holds |
+|---|---|
+| `repository.py` | `HRVRepository`: connection, factory, migrations, generic operations |
+| `_schema.py` | Column registries, `USER_DATA_TABLE_ATTRS`, identifier validation |
+| `_rows.py` | `OrthostaticRecord`, conversions result ↔ row (`_*_from_row`) |
+| `_tables.py` | `_ProtocolTable` specifications, query builders, psycopg2 adapters |
+| `_protocols.py` | Methods of the protocol tables (`create_*` / `save_*` / `load_*`) |
+| `_sessions.py` | Methods of the raw RR sessions and training sessions |
+| `_profiles.py` | Methods of the user profiles and of the right to erasure |
+
+Imports from `cardiolab.database.repository` are unchanged. Adding a protocol
+takes five small steps:
+
+1. **Column registry** (`_schema.py`) — `_MYPROTO_COLUMNS = {"user_id": "TEXT NOT NULL",
    "date": "DATE NOT NULL", ...}`. Name each metric column **exactly like the
    attribute of the result dataclass**: rows are written with
    `getattr(result, column)` and read back with `Result(**row)`.
-2. **`from_row` function** — `_myproto_from_row(r: dict) -> MyResult`, converting
+2. **`from_row` function** (`_rows.py`) — `_myproto_from_row(r: dict) -> MyResult`, converting
    `date` to `str` and restoring the defaults of nullable columns (`NaN`, `0.0`…).
-3. **Specification** — `_MYPROTO = _ProtocolTable("myproto_table_name",
+3. **Specification** (`_tables.py`) — `_MYPROTO = _ProtocolTable("myproto_table_name",
    _MYPROTO_COLUMNS, _myproto_from_row)`, plus a `myproto_table_name` argument in
    `HRVRepository.__init__` / `from_env`.
-4. **Public methods** — one-liners: `create_myproto_table()` →
+4. **Public methods** (`_protocols.py`) — one-liners: `create_myproto_table()` →
    `self._create(_MYPROTO)`, `save_myproto()` →
    `self._upsert(_MYPROTO, (user_id, date, *_MYPROTO.values(result)))`,
    `load_myproto()` → `self._select(_MYPROTO, user_id)`.
-5. **User data list** — add `"myproto_table_name"` to `USER_DATA_TABLE_ATTRS`,
+5. **User data list** (`_schema.py`) — add `"myproto_table_name"` to `USER_DATA_TABLE_ATTRS`,
    before `raw_sessions_table_name`: every table with a `user_id` column must be
    erased by `delete_user_data()` (right to erasure). The integration test
    `TestUserTablesGuard` runs all migrations in an empty schema and fails if a
    table with a `user_id` column is missing from the list.
 
 Then ship the matching `V00N__add_myproto.sql` migration (one schema change per
-version) and integration tests for the round trip.
+version), add `create_myproto_table` to the list of `TestSchemaConcordance`, and
+write integration tests for the round trip. The same applies to a new column: the
+registry and a new migration, never one without the other.
 
 ## Erasing a user (right to erasure)
 
