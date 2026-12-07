@@ -30,57 +30,52 @@ except ImportError:
     pass  # python-dotenv facultatif — CI n'en a pas besoin
 
 
-# ── Auto start/stop du Supabase local pour les tests d'intégration ─────────────
-# Le stack Docker vit dans le dépôt privé voisin cardioanalysis-supabase-local-nas
-# (source unique, partagée avec cardioanalysis-api). Ne le démarre que si des
-# tests @pytest.mark.integration vont réellement tourner, et ne l'arrête que si
-# c'est cette session qui l'a démarré — reste à l'arrêt (~0 CPU/RAM) le reste
-# du temps. Voir cardioanalysis-supabase-local-nas/local/README.md (mécanisme
-# identique dans cardioanalysis-api).
+# ── Auto start/stop du Postgres local pour les tests d'intégration ────────────
+# La stack Docker vit dans le dépôt privé voisin cardioanalysis-supabase-local-nas,
+# dossier identity/ (Postgres + Keycloak, partagée avec cardioanalysis-api). Seul
+# le service "postgres" est démarré : ces tests ne font que du SQL direct via
+# psycopg2/HRVRepository. Il n'est démarré que si des tests
+# @pytest.mark.integration vont réellement tourner, et n'est arrêté que si c'est
+# cette session qui l'a démarré : la stack reste à l'arrêt (~0 CPU/RAM) le reste
+# du temps. Mécanisme identique dans cardioanalysis-api.
 #
 # Emplacement réglable dans .env (comme dans cardioanalysis-api) :
-#   SUPABASE_DIR      : dossier du stack, relatif à la racine du projet (ou absolu)
-#   SUPABASE_ENV_FILE : fichier d'env du stack, relatif à SUPABASE_DIR
-#
-# Seuls "db" et "supavisor" (le pooler) sont démarrés — ces tests d'intégration
-# ne font que du SQL direct via psycopg2/HRVRepository. "studio" (Next.js) est
-# volontairement exclu : gourmand en mémoire, vu planter sous charge sur cette
-# machine, et rien ici n'a besoin de la gateway HTTP/API auth.
+#   IDENTITY_DIR      : dossier de la stack, relatif à la racine du projet (ou absolu)
+#   IDENTITY_ENV_FILE : fichier d'env de la stack, relatif à IDENTITY_DIR
 
-_SUPABASE_DIR = (
+_IDENTITY_DIR = (
     Path(__file__).resolve().parent.parent
     / Path(
-        os.getenv("SUPABASE_DIR", "../cardioanalysis-supabase-local-nas")
+        os.getenv("IDENTITY_DIR", "../cardioanalysis-supabase-local-nas/identity")
     ).expanduser()
 ).resolve()
 _COMPOSE_CMD = [
     "docker",
     "compose",
+    "-f",
+    "docker-compose.yml",
     "--env-file",
-    os.getenv("SUPABASE_ENV_FILE", "local/.env"),
+    os.getenv("IDENTITY_ENV_FILE", ".env"),
 ]
-_MINIMAL_SERVICES = {"db": "supabase-db", "supavisor": "supabase-pooler"}
-# Services that this session started (and stops again at the end): a service
-# already running before pytest (e.g. db started by hand) is left as it was.
-_services_we_started: list[str] = []
+_POSTGRES_SERVICE = "postgres"
+_POSTGRES_CONTAINER = "identity-postgres-1"
+# True when this session started Postgres (and must stop it again at the end):
+# a Postgres already running before pytest (e.g. started by hand) is left as it was.
+_started_postgres = False
 
 
-def _running_services() -> set[str]:
-    """Return the minimal services whose container is currently running."""
-    running: set[str] = set()
-    for service, container in _MINIMAL_SERVICES.items():
-        try:
-            result = subprocess.run(  # noqa: S603 — fixed container names
-                ["docker", "inspect", "-f", "{{.State.Running}}", container],  # noqa: S607
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        except FileNotFoundError:
-            return set()
-        if result.returncode == 0 and result.stdout.strip() == "true":
-            running.add(service)
-    return running
+def _postgres_running() -> bool:
+    """Return True when the Postgres container of identity/ is running."""
+    try:
+        result = subprocess.run(  # noqa: S603 — fixed container name
+            ["docker", "inspect", "-f", "{{.State.Running}}", _POSTGRES_CONTAINER],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "true"
 
 
 _DB_TEST_VARS = ("DB_HOST_TEST", "DB_NAME_TEST", "DB_USER_TEST", "DB_PASSWORD_TEST")
@@ -92,7 +87,7 @@ def _db_vars_present() -> bool:
 
 
 def _wait_until_postgres_accepts_connections(timeout: float = 30.0) -> None:
-    """Retry a real connection — Docker's healthcheck can pass before Supavisor is ready.
+    """Retry a real connection until Postgres answers.
 
     Raises RuntimeError if the timeout is exceeded so that a misconfigured stack
     causes an explicit failure instead of silently letting integration tests run
@@ -127,12 +122,13 @@ def _wait_until_postgres_accepts_connections(timeout: float = 30.0) -> None:
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
-    """Start the local Supabase stack if integration tests will actually run.
+    """Start the local Postgres (identity/) if integration tests will actually run.
 
-    When DB_*_TEST env vars are absent the stack is not started: the integration
+    When DB_*_TEST env vars are absent Postgres is not started: the integration
     tests carry their own ``@pytest.mark.skipif(not os.getenv('DB_HOST_TEST'), …)``
     guards and will be reported as skipped, not failed.
     """
+    global _started_postgres  # noqa: PLW0603 — session-wide flag
     # En CI, la base est fournie par le service postgres de la pipeline
     # (même règle que cardioanalysis-api).
     if os.getenv("CI"):
@@ -143,13 +139,9 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     if (
         not has_integration_tests
         or not _db_vars_present()
-        or not _SUPABASE_DIR.is_dir()
+        or not _IDENTITY_DIR.is_dir()
+        or _postgres_running()
     ):
-        return
-    # Both are needed: the tests connect through the pooler. A db started alone
-    # (e.g. by hand) without supavisor would make every integration test fail.
-    missing = [s for s in _MINIMAL_SERVICES if s not in _running_services()]
-    if not missing:
         return
     try:
         subprocess.run(  # noqa: S603
@@ -160,23 +152,23 @@ def pytest_collection_finish(session: pytest.Session) -> None:
                 "--wait",
                 "--wait-timeout",
                 "120",
-                *missing,
+                _POSTGRES_SERVICE,
             ],
-            cwd=_SUPABASE_DIR,
+            cwd=_IDENTITY_DIR,
             check=False,
         )
     except FileNotFoundError:
         return  # Docker not available — the tests' own skipif/connection error will explain why.
-    _services_we_started.extend(missing)
+    _started_postgres = True
     _wait_until_postgres_accepts_connections()
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:  # noqa: ARG001
-    """Stop the services of the local Supabase stack that this session started."""
-    if _services_we_started:
+    """Stop the local Postgres if this session started it."""
+    if _started_postgres:
         subprocess.run(  # noqa: S603
-            [*_COMPOSE_CMD, "stop", *_services_we_started],
-            cwd=_SUPABASE_DIR,
+            [*_COMPOSE_CMD, "stop", _POSTGRES_SERVICE],
+            cwd=_IDENTITY_DIR,
             check=False,
         )
 

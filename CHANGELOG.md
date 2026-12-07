@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed — tests use the local Postgres of the identity/ stack
+
+* `tests/conftest.py`: integration tests now start only the `postgres` service of the
+  `identity/` stack (Postgres + Keycloak, which replaces the self-hosted Supabase) instead
+  of Supabase's `db` + `supavisor`; it is stopped at the end only if this session started
+  it. Direct connection, no pooler: `DB_USER_TEST` is the plain role name (no
+  `.<tenant>` suffix). `IDENTITY_DIR` / `IDENTITY_ENV_FILE` replace `SUPABASE_DIR` /
+  `SUPABASE_ENV_FILE`.
+* `.env.example`: new template of the `.env` (fictitious values only).
+
 ## [0.11.0] - 2026-12-01
 
 ### Changed — shared helpers (internal, no change for users)
