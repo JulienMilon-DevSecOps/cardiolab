@@ -46,6 +46,35 @@ def _rr(mean_ms: float, seconds: float, seed: int = 0) -> list[float]:
     return list(np.round(mean_ms * (1 + 0.02 * rng.standard_normal(n)), 1))
 
 
+def _ramp(hr_start: float, hr_end: float, seconds: float) -> list[float]:
+    """Beat intervals with a heart rate going linearly from start to end."""
+    out: list[float] = []
+    t = 0.0
+    while t < seconds:
+        hr = hr_start + (hr_end - hr_start) * t / seconds
+        out.append(round(60000.0 / hr, 1))
+        t += out[-1] / 1000.0
+    return out
+
+
+def _paced(seconds: float, amplitude: float = 60.0) -> list[float]:
+    """Beat intervals of breathing at 6 breaths/min: a 0.1 Hz wave."""
+    rng = np.random.default_rng(0)
+    out: list[float] = []
+    t = 0.0
+    while t < seconds:
+        out.append(
+            round(
+                1000
+                + amplitude * np.sin(2 * np.pi * 0.1 * t)
+                + 10 * rng.standard_normal(),
+                1,
+            )
+        )
+        t += out[-1] / 1000.0
+    return out
+
+
 def _write_lines(path: Path, values) -> Path:
     path.write_text("\n".join(str(v) for v in values) + "\n")
     return path
@@ -430,6 +459,57 @@ class TestSuggestType:
         kind, reason = suggest_type(RRSeries(_rr(500, 300)))
         assert kind == "unknown"
         assert "too high" in reason
+
+    def test_heart_rate_rising(self):
+        """A slow walk: HR rising from 60 to 80 bpm, too short a rest phase."""
+        rr = RRSeries(_ramp(60, 80, 360))
+        kind, reason = suggest_type(rr)
+        assert kind == "unknown"
+        assert "rises" in reason
+        assert "not stable" in reason
+
+    def test_heart_rate_falling(self):
+        """Recovery after an effort: HR falling from 95 to 70 bpm."""
+        kind, reason = suggest_type(RRSeries(_ramp(95, 70, 300)))
+        assert kind == "unknown"
+        assert "falls" in reason
+
+    def test_small_drift_is_resting(self):
+        """A drift of a few bpm stays a resting measurement."""
+        kind, _ = suggest_type(RRSeries(_ramp(58, 54, 300)))
+        assert kind == "resting"
+
+    def test_effort_after_rest_is_not_orthostatic(self):
+        """5 min still, then 5 min pedalling at 120 bpm: an effort, not a test."""
+        rr = RRSeries(_rr(1000, 300, seed=1) + _rr(500, 300, seed=2))
+        kind, reason = suggest_type(rr)
+        assert kind == "unknown"
+        assert "standing at rest" in reason
+        assert "effort" in reason
+
+    def test_high_heart_rate_mentions_effort(self):
+        """The reason points to the protocols with an effort."""
+        _, reason = suggest_type(RRSeries(_rr(500, 300)))
+        assert "effort" in reason
+        assert "LSCT" in reason
+
+    @pytest.mark.parametrize("seconds", [60, 300])
+    def test_paced_breathing_is_not_resting(self, seconds):
+        """Coherence or deep breathing (6 breaths/min) is not a morning measurement."""
+        kind, reason = suggest_type(RRSeries(_paced(seconds)))
+        assert kind == "unknown"
+        assert "6 breaths/min" in reason
+        assert "coherence" in reason
+
+    def test_weak_paced_breathing(self):
+        """A beginner's session, small swings, is still recognised."""
+        kind, _ = suggest_type(RRSeries(_paced(120, amplitude=15)))
+        assert kind == "unknown"
+
+    def test_resting_samples_are_not_paced(self):
+        """The real morning measurements of the package stay resting."""
+        for path in sorted((DATASETS / "resting").glob("*.txt")):
+            assert inspect_recording(path).suggested_type == "resting", path.name
 
     def test_types_and_formats_listed(self):
         """The public lists match the issue."""

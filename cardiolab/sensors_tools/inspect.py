@@ -6,13 +6,19 @@ renamed file still opens. It returns the recordings found (one for an RR
 file or a FIT activity, one per day for an HRV4Training export) and, for
 each, the type it probably is, with the reason:
 
-* ``"orthostatic"`` — the heart rate rises and stays higher, with a lying
-  and a standing phase long enough for :func:`~cardiolab.protocols.orthostatic.orthostatic_hrv`;
-* ``"resting"`` — a stable recording of a few minutes at a resting heart rate;
+* ``"orthostatic"`` — the heart rate rises and stays higher, at a standing
+  rest level, with a lying and a standing phase long enough for
+  :func:`~cardiolab.protocols.orthostatic.orthostatic_hrv`;
+* ``"resting"`` — a few minutes at a stable, resting heart rate;
 * ``"workout"`` — a FIT activity with a sport;
-* ``"unknown"`` — anything else (too short, too long, heart rate too high,
-  no RR intervals). The other protocols (coherence, LSCT, tests…) are chosen
-  by the user, never suggested.
+* ``"unknown"`` — anything else (too short, too long, heart rate too high or
+  drifting, slow paced breathing, no RR intervals): the user chooses.
+
+Only the morning measurement and the orthostatic test are recognised from RR
+intervals. Recordings during or after an effort (recovery, cardiac drift,
+LSCT, DFA thresholds, HRmax test…) give ``"unknown"`` — the reason says when
+the heart rate is the one of an effort — and the user chooses the protocol:
+``"unknown"`` never prevents recording a file under any protocol.
 
 Added in 0.12.0.
 """
@@ -25,6 +31,8 @@ import warnings
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
+
+import numpy as np
 
 from cardiolab.sensors_tools import garmin as _garmin
 from cardiolab.sensors_tools.hrv4training import parse_hrv4training_csv
@@ -53,6 +61,31 @@ MAX_RESTING_SEC = 30 * 60.0
 MAX_RESTING_HR = 100.0
 """Mean heart rate (bpm) above which a recording is not suggested as resting."""
 
+MAX_RESTING_DRIFT_BPM = 10.0
+"""Largest change of heart rate (bpm) between the first and the last third
+of a resting recording, up or down. The rise ``detect_phases`` takes for a
+change of position; real morning measurements drift by 3 bpm at most.
+"""
+
+MAX_STANDING_HR = 110.0
+"""Highest mean heart rate (bpm) of the standing phase of an orthostatic test.
+
+Standing at rest the heart rate rises by 10 to 30 bpm and settles, usually
+below 100 bpm; higher, the rise is an effort (warm-up, easy pedalling).
+"""
+
+PACED_BREATHING_SCORE = 40.0
+"""Coherence score (%) from which a rest is taken for paced breathing.
+
+Cardiac coherence (5-5 breathing) and the deep-breathing test of the Ewing
+battery breathe at 6 breaths/min: the heart rate swings in one large wave
+near 0.1 Hz. Real resting recordings score 5–22 % over 5 min and 40 % at most
+over 1 min; paced breathing scores 40–95 %.
+"""
+
+PACED_BREATHING_HZ = (0.07, 0.13)
+"""Frequency band (Hz) of the coherence peak for paced breathing (4–8 breaths/min)."""
+
 MIN_ORTHOSTATIC_PHASE_SEC = 240.0
 """Shortest lying and standing phase for an orthostatic suggestion.
 
@@ -61,6 +94,10 @@ The default ``min_phase_duration`` of
 can be analysed.
 """
 
+_EFFORT = (
+    ": an effort? Choose the protocol (recovery, cardiac drift, LSCT, "
+    "DFA thresholds, HRmax test…)"
+)
 _FIT_SIGNATURE = b".FIT"
 _TEXT_SAMPLE_BYTES = 4096
 _CSV_DELIMITERS = ",;\t"
@@ -204,12 +241,25 @@ def inspect_recording(path: str | Path) -> RecordingInfo:
 def suggest_type(rr: RRSeries) -> tuple[str, str]:
     """Suggest the type of an RR recording, with the reason.
 
-    ``"orthostatic"`` when :func:`~cardiolab.protocols.orthostatic.detect_phases`
-    finds a rise with a lying and a standing phase of at least
-    :data:`MIN_ORTHOSTATIC_PHASE_SEC`; ``"resting"`` between
-    :data:`MIN_RESTING_SEC` and :data:`MAX_RESTING_SEC` with a mean heart
-    rate below :data:`MAX_RESTING_HR`; ``"unknown"`` otherwise. A workout is
-    only recognised from a FIT activity (its sport), never from RR intervals.
+    Rules, in this order:
+
+    1. longer than :data:`MAX_RESTING_SEC` → ``"unknown"``;
+    2. :func:`~cardiolab.protocols.orthostatic.detect_phases` finds a rise
+       with a lying and a standing phase of at least
+       :data:`MIN_ORTHOSTATIC_PHASE_SEC` → ``"orthostatic"``, unless the
+       standing heart rate is above :data:`MAX_STANDING_HR` (an effort) →
+       ``"unknown"``;
+    3. shorter than :data:`MIN_RESTING_SEC` → ``"unknown"``;
+    4. mean heart rate above :data:`MAX_RESTING_HR` (an effort) → ``"unknown"``;
+    5. heart rate changing by more than :data:`MAX_RESTING_DRIFT_BPM` between
+       the first and the last third → ``"unknown"``;
+    6. coherence score of at least :data:`PACED_BREATHING_SCORE` with its peak
+       in :data:`PACED_BREATHING_HZ` (paced breathing: cardiac coherence,
+       deep-breathing test) → ``"unknown"``;
+    7. otherwise ``"resting"``.
+
+    A workout is only recognised from a FIT activity (its sport), never from
+    RR intervals; the protocols with an effort are chosen by the user.
 
     Args:
         rr: The RR intervals.
@@ -224,10 +274,11 @@ def suggest_type(rr: RRSeries) -> tuple[str, str]:
         return "unknown", (
             f"{minutes:.0f} min recording, longer than a resting measurement "
             f"or an orthostatic test ({MAX_RESTING_SEC / 60:.0f} min at most)"
+            + (_EFFORT if rr.mean_hr > MAX_RESTING_HR else "")
         )
-    orthostatic = _orthostatic_reason(rr)
+    orthostatic = _orthostatic(rr)
     if orthostatic is not None:
-        return "orthostatic", orthostatic
+        return orthostatic
     if duration < MIN_RESTING_SEC:
         return "unknown", (
             f"{duration:.0f} s recording, shorter than a resting measurement "
@@ -236,8 +287,19 @@ def suggest_type(rr: RRSeries) -> tuple[str, str]:
     if rr.mean_hr > MAX_RESTING_HR:
         return "unknown", (
             f"mean heart rate {rr.mean_hr:.0f} bpm, too high for a resting "
-            f"measurement (below {MAX_RESTING_HR:.0f} bpm)"
+            f"measurement (below {MAX_RESTING_HR:.0f} bpm)" + _EFFORT
         )
+    drift = _hr_drift(rr)
+    if abs(drift) > MAX_RESTING_DRIFT_BPM:
+        direction = "rises" if drift > 0 else "falls"
+        return "unknown", (
+            f"heart rate {direction} by {abs(drift):.0f} bpm between the start and "
+            f"the end, not stable enough for a resting measurement "
+            f"({MAX_RESTING_DRIFT_BPM:.0f} bpm at most)"
+        )
+    paced = _paced_breathing(rr)
+    if paced is not None:
+        return "unknown", paced
     return "resting", (
         f"{minutes:.1f} min at a stable heart rate ({rr.mean_hr:.0f} bpm), "
         "without a change of position"
@@ -410,8 +472,12 @@ def _rr_or_none(values: list[float]) -> RRSeries | None:
     return RRSeries(positive) if len(positive) >= 2 else None
 
 
-def _orthostatic_reason(rr: RRSeries) -> str | None:
-    """Reason of an orthostatic suggestion, ``None`` without a valid rise."""
+def _orthostatic(rr: RRSeries) -> tuple[str, str] | None:
+    """Suggestion for a valid rise, ``None`` without one.
+
+    ``"orthostatic"``, or ``"unknown"`` when the heart rate after the rise is
+    the one of an effort.
+    """
     from cardiolab.protocols.orthostatic import detect_phases
 
     with warnings.catch_warnings():
@@ -423,11 +489,51 @@ def _orthostatic_reason(rr: RRSeries) -> str | None:
     supine, standing = phases.supine, phases.standing
     if min(supine.duration_sec, standing.duration_sec) < MIN_ORTHOSTATIC_PHASE_SEC:
         return None
-    rise = standing.features.mean_hr - supine.features.mean_hr
-    return (
+    standing_hr = standing.features.mean_hr
+    rise = standing_hr - supine.features.mean_hr
+    if standing_hr > MAX_STANDING_HR:
+        return "unknown", (
+            f"heart rate rises by {rise:.0f} bpm to {standing_hr:.0f} bpm, too "
+            f"high for standing at rest (below {MAX_STANDING_HR:.0f} bpm)" + _EFFORT
+        )
+    return "orthostatic", (
         f"heart rate rises by {rise:.0f} bpm after {supine.duration_sec / 60:.1f} min "
         f"lying, then {standing.duration_sec / 60:.1f} min standing"
     )
+
+
+def _paced_breathing(rr: RRSeries) -> str | None:
+    """Reason when the recording shows slow paced breathing, ``None`` otherwise."""
+    from cardiolab.protocols.cardiac_coherence import cardiac_coherence
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # short recordings
+        try:
+            result = cardiac_coherence(rr)
+        except ValueError:
+            return None
+    low, high = PACED_BREATHING_HZ
+    if result.coherence_score < PACED_BREATHING_SCORE or not (
+        low <= result.resonance_freq <= high
+    ):
+        return None
+    return (
+        f"heart rate swinging at {result.resonance_freq * 60:.0f} breaths/min "
+        f"(coherence {result.coherence_score:.0f} %): slow paced breathing, not "
+        "a resting measurement. Choose the protocol (cardiac coherence, "
+        "deep-breathing test…)"
+    )
+
+
+def _hr_drift(rr: RRSeries) -> float:
+    """Mean heart rate of the last third minus the first third (bpm)."""
+    times = np.cumsum(rr.intervals) / 1000.0
+    hr = 60000.0 / rr.intervals
+    first = hr[times <= times[-1] / 3]
+    last = hr[times > 2 * times[-1] / 3]
+    if len(first) == 0 or len(last) == 0:
+        return 0.0
+    return float(last.mean() - first.mean())
 
 
 def _overall_type(recordings: list[Recording]) -> tuple[str, str]:

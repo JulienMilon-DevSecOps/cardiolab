@@ -42,17 +42,42 @@ Apple Health is not recognised: use `parse_apple_health_export()`.
 
 ## Suggested types / Types suggérés
 
-| `suggested_type` | Rule / Règle |
-|---|---|
-| `workout` | FIT activity with a sport (`session` or `sport` message, not `generic` / `training`) |
-| `orthostatic` | `detect_phases()` finds a heart-rate rise, with a lying and a standing phase of at least 4 min each (`MIN_ORTHOSTATIC_PHASE_SEC`, the minimum of `orthostatic_hrv()`); 30 min at most |
-| `resting` | 1 to 30 min (`MIN_RESTING_SEC`, `MAX_RESTING_SEC`), mean heart rate below 100 bpm (`MAX_RESTING_HR`), no rise |
-| `unknown` | Anything else: too short, too long, heart rate too high, no RR intervals |
+A FIT activity with a sport (`session` or `sport` message, not `generic` / `training`)
+is a `workout`. Otherwise the RR intervals decide, with these rules in this order:
 
-Rules are checked in this order. A workout is only recognised from a FIT file; an RR
-file recorded during exercise is `unknown` (too long or heart rate too high). The other
-protocols (coherence, HRR, LSCT, tests…) are chosen by the user, never suggested.  
-Les autres protocoles sont choisis par l'utilisateur, jamais suggérés.
+| # | Rule / Règle | `suggested_type` |
+|---|---|---|
+| 1 | Longer than 30 min (`MAX_RESTING_SEC`) | `unknown` |
+| 2 | `detect_phases()` finds a heart-rate rise, with a lying and a standing phase of at least 4 min each (`MIN_ORTHOSTATIC_PHASE_SEC`, the minimum of `orthostatic_hrv()`) | `orthostatic` — `unknown` if the standing heart rate is above 110 bpm (`MAX_STANDING_HR`): an effort |
+| 3 | Shorter than 1 min (`MIN_RESTING_SEC`) | `unknown` |
+| 4 | Mean heart rate above 100 bpm (`MAX_RESTING_HR`, the clinical limit of resting tachycardia) | `unknown`: an effort |
+| 5 | Heart rate changing by more than 10 bpm, up or down, between the first and the last third (`MAX_RESTING_DRIFT_BPM`; real morning measurements drift by 3 bpm at most) | `unknown` |
+| 6 | Slow paced breathing: coherence score ≥ 40 % (`PACED_BREATHING_SCORE`) with its peak at 4–8 breaths/min (`PACED_BREATHING_HZ`, 0.07–0.13 Hz) — cardiac coherence, deep-breathing test. Real resting recordings score 5–22 % over 5 min | `unknown` |
+| 7 | Otherwise | `resting` |
+
+**Only the morning measurement and the orthostatic test are recognised from RR
+intervals.** A recording during or after an effort (recovery, cardiac drift, LSCT, DFA
+thresholds, HRmax test, coherence…) gives `unknown`, and the reason says when the heart
+rate is the one of an effort. `unknown` excludes nothing: the user chooses the protocol
+and the file is recorded under it.  
+**Seuls la mesure du matin et le test orthostatique sont reconnus à partir des RR.** Un
+enregistrement pendant ou après un effort donne `unknown` : l'utilisateur choisit le
+protocole, rien n'est exclu.
+
+What each protocol gives / Ce que donne chaque protocole:
+
+| Protocol | Suggestion |
+|---|---|
+| Recovery, cardiac drift, DFA thresholds, LSCT, HRmax test | `unknown` (heart rate of an effort, drift or > 30 min) |
+| Cardiac coherence, deep-breathing test (Ewing) | `unknown` (paced breathing, rule 6) |
+| Valsalva (Ewing) | `unknown` (< 1 min, or heart rate rising then falling) |
+| 30:15 (Ewing) | `orthostatic` when both phases last ≥ 4 min: the same movement (standing up), the two cannot be told apart |
+| VO2max | `resting`: the estimate uses the resting heart rate of a morning measurement |
+
+Limits: a very gentle effort (heart rate low and stable, under 30 min) cannot be told
+apart from a rest by the RR intervals alone and may be suggested `resting`; a 1-min
+rest with an unusually regular breathing may be taken for paced breathing (`unknown`).
+The user corrects both.
 
 `suggest_type(rr)` applies the RR rules to an `RRSeries` already read.
 
