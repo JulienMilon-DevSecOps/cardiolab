@@ -18,6 +18,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Ellipse
 
+from cardiolab.features.nonlinear import poincare_points
 from cardiolab.protocols.resting import HRVFeatures
 from cardiolab.signals.rr import RRSeries
 from cardiolab.visualization._common import (
@@ -458,19 +459,20 @@ def plot_dfa_fluctuation(
 def _poincare_stats(rr: RRSeries) -> dict:
     """Compute Poincaré cloud statistics (centroid, SD1, SD2, ratio).
 
+    From :func:`~cardiolab.features.nonlinear.poincare_points`.
+
     Returns a dict with keys ``cx``, ``cy``, ``sd1``, ``sd2``, ``ratio``.
 
     """
-    intervals = np.array(rr.intervals, dtype=float)
-    cx = float(np.mean(intervals[:-1]))
-    cy = float(np.mean(intervals[1:]))
-    diff = np.diff(intervals)
-    sd1_val = float(np.sqrt(np.mean(diff**2)) / np.sqrt(2))
-    sdnn_val = float(np.std(intervals, ddof=1))
-    sd2_sq = max(2.0 * sdnn_val**2 - sd1_val**2, 0.0)
-    sd2_val = float(np.sqrt(sd2_sq))
-    ratio = sd1_val / sd2_val if sd2_val > 0.0 else float("nan")
-    return {"cx": cx, "cy": cy, "sd1": sd1_val, "sd2": sd2_val, "ratio": ratio}
+    points = poincare_points(rr)
+    cx, cy = points.center
+    return {
+        "cx": cx,
+        "cy": cy,
+        "sd1": points.sd1,
+        "sd2": points.sd2,
+        "ratio": points.ratio,
+    }
 
 
 def _poincare_limits(rr: RRSeries) -> tuple[float, float]:
@@ -500,9 +502,8 @@ def _draw_poincare_on_ax(
         show_arrows: Whether to draw SD1/SD2 arrows from the centroid.
 
     """
-    intervals = np.array(rr.intervals, dtype=float)
-    rr_n = intervals[:-1]
-    rr_n1 = intervals[1:]
+    points = poincare_points(rr)
+    rr_n, rr_n1 = points.rr_n, points.rr_n1
     stats = _poincare_stats(rr)
     cx, cy = stats["cx"], stats["cy"]
     sd1_val, sd2_val = stats["sd1"], stats["sd2"]

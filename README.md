@@ -210,6 +210,11 @@ French labels:
 | `training_load_plots` | ATL / CTL / freshness, load per sport |
 | `dashboard_plots` | One-page dashboards: per session, per protocol, heatmap over time |
 
+To draw a chart elsewhere (web page, another library), the data come without matplotlib:
+`power_spectrum(rr)` (frequencies, PSD, VLF/LF/HF limits and powers) and
+`poincare_points(rr)` (RR(n), RR(n+1), SD1, SD2, centre), both in `cardiolab.features`,
+with `to_dict()` for JSON.
+
 For the orthostatic test, for example:
 
 ```python
