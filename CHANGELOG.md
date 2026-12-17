@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — recognise a file and suggest its type (#72)
+
+* `cardiolab.sensors_tools.inspect_recording(path) -> RecordingInfo`: recognises the
+  format from the content, whatever the extension (`rr_text`, `rr_csv` — Polar and Garmin
+  CSV share it, `,` `;` or tab — `hrv4training_csv`, `garmin_fit`), lists the recordings
+  (date when the file gives it, RR intervals, beats, duration, signal quality) and
+  suggests their type with the reason: `workout` (FIT activity with a sport),
+  `orthostatic` (rise found by `detect_phases`, lying and standing phases ≥ 4 min,
+  standing HR ≤ 110 bpm), `resting` (1–30 min, mean HR ≤ 100 bpm, drift ≤ 10 bpm between
+  the first and the last third, no slow paced breathing — coherence score < 40 % or peak
+  outside 4–8 breaths/min, so that a coherence session or a deep-breathing test is not
+  taken for a morning measurement) or `unknown`. Only these two protocols are recognised
+  from RR intervals: a recording with an effort gives `unknown`, its reason says so, and
+  the user chooses the protocol. HRV4Training: one recording per day, days without RR
+  intervals kept and flagged.
+* `suggest_type(rr)`: the same rules on an `RRSeries`.
+* Distinct errors, all `ValueError`: `UnknownFormatError`, `UnreadableFileError`,
+  `NoRRIntervalsError` (base `RecordingError`).
+* Internal: `garmin._read_hrv` shared by `parse_garmin_fit` and the inspection (the FIT
+  file is opened once).
+* Docs: `docs/sensors/inspect.md`.
+
 ### Added — delete one measurement (#71)
 
 * `HRVRepository.delete_measurement(user_id, protocol, date) -> bool`: deletes the result
