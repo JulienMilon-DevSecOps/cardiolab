@@ -25,7 +25,8 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Wedge
 
-from cardiolab.features.frequency_domain import _ar_psd, _interpolate, _welch_psd
+from cardiolab.features.frequency_domain import _interpolate, power_spectrum
+from cardiolab.features.nonlinear import poincare_points
 from cardiolab.labels import lbl
 from cardiolab.protocols.cardiac_coherence import CoherenceResult
 from cardiolab.protocols.cardiac_drift import DriftResult
@@ -932,9 +933,9 @@ def _draw_poincare(
     ax: plt.Axes, rr: RRSeries, features: HRVFeatures, title: str = ""
 ) -> None:
     """Draw a Poincaré scatter with SD1/SD2 annotation on ``ax``."""
+    points = poincare_points(rr)
+    ax.scatter(points.rr_n, points.rr_n1, s=4, alpha=0.45, color=_BLUE, zorder=3)
     vals = rr.intervals
-    xs, ys = vals[:-1], vals[1:]
-    ax.scatter(xs, ys, s=4, alpha=0.45, color=_BLUE, zorder=3)
 
     # Identity line
     lo, hi = vals.min(), vals.max()
@@ -970,7 +971,8 @@ def _draw_psd_welch(ax: plt.Axes, rr: RRSeries, title: str = "") -> None:
         _draw_no_data(ax, "RR too short for PSD")
         ax.set_title(title, fontsize=8, fontweight="bold")
         return
-    freqs, psd = _welch_psd(rr_interp, _FS)
+    spectrum = power_spectrum(rr, method="welch", fs=_FS)
+    freqs, psd = spectrum.freqs, spectrum.psd
     mask = freqs <= _HF_HI
     ax.semilogy(freqs[mask], psd[mask], color=_BLUE, linewidth=0.9)
     ax.axvspan(_VLF_LO, _VLF_HI, color=_VLF_COLOR, alpha=0.4)
@@ -1363,8 +1365,8 @@ def _draw_coherence_psd_ax(
 ) -> None:
     """Draw an AR PSD with resonance band highlighted on ``ax``."""
     try:
-        _, interp_rr = _interpolate(rr, _FS)
-        freqs, psd = _ar_psd(interp_rr, fs=_FS, order=16)
+        spectrum = power_spectrum(rr, method="ar", fs=_FS, order=16)
+        freqs, psd = spectrum.freqs, spectrum.psd
     except Exception:
         _draw_no_data(ax, "PSD unavailable")
         ax.set_title(title, fontsize=8, fontweight="bold")

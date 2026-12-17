@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 from scipy.signal import lombscargle, welch
 
@@ -18,6 +20,19 @@ _LF_BAND: tuple[float, float] = (0.04, 0.15)
 _HF_BAND: tuple[float, float] = (0.15, 0.40)
 """High-frequency band (Hz): respiratory sinus arrhythmia, vagal tone."""
 
+FREQUENCY_BANDS: dict[str, tuple[float, float]] = {
+    "VLF": _VLF_BAND,
+    "LF": _LF_BAND,
+    "HF": _HF_BAND,
+}
+"""Limits (Hz) of the VLF, LF and HF bands, lower bound included, upper excluded.
+
+Added in 0.12.0 (public view of ``_VLF_BAND``, ``_LF_BAND``, ``_HF_BAND``).
+"""
+
+SPECTRUM_METHODS = ("lomb", "welch", "ar")
+"""PSD estimation methods of :func:`power_spectrum` and :func:`frequency_domain`."""
+
 DEFAULT_WINDOW_SEC = 256.0
 """Welch segment length (s): frequency resolution 1/256 ≈ 0.004 Hz (Kubios-like)."""
 
@@ -31,6 +46,121 @@ _AR_NFFT = 4096
 """FFT length of the AR PSD grid (≈ 0.001 Hz resolution at 4 Hz)."""
 
 
+@dataclass(frozen=True)
+class PowerSpectrum:
+    """Power spectral density of an RR series, the data of a spectrum chart.
+
+    Attributes:
+        freqs: Frequency axis (Hz).
+        psd: Power spectral density (ms²/Hz), one value per frequency.
+        method: Estimation method (:data:`SPECTRUM_METHODS`).
+        bands: Limits (Hz) of the VLF, LF and HF bands
+            (:data:`FREQUENCY_BANDS`).
+
+    Added in 0.12.0.
+
+    """
+
+    freqs: np.ndarray
+    psd: np.ndarray
+    method: str
+    bands: dict[str, tuple[float, float]]
+
+    def band_power(self, band: str) -> float:
+        """Return the power of one band (ms²): the area under the PSD.
+
+        The same integration as :func:`frequency_domain`: its ``"VLF"``,
+        ``"LF"`` and ``"HF"`` values are the band powers of the spectrum
+        computed with the same arguments.
+
+        Args:
+            band: ``"VLF"``, ``"LF"`` or ``"HF"``.
+
+        Raises:
+            ValueError: If ``band`` is unknown.
+
+        """
+        if band not in self.bands:
+            raise ValueError(
+                f"Unknown band {band!r}. Choose from {', '.join(self.bands)}."
+            )
+        return _band_power(self.freqs, self.psd, *self.bands[band])
+
+    @property
+    def band_powers(self) -> dict[str, float]:
+        """Power of each band (ms²), ``{"VLF": …, "LF": …, "HF": …}``."""
+        return {band: self.band_power(band) for band in self.bands}
+
+    def to_dict(self, fmax: float | None = None) -> dict:
+        """Return a JSON-serialisable dict, for a chart drawn elsewhere.
+
+        Args:
+            fmax: Keep only the frequencies up to ``fmax`` Hz (e.g. 0.4, the
+                end of the HF band), ``None`` for all. Band powers are always
+                those of the whole spectrum.
+
+        Returns:
+            ``{"method", "freqs", "psd", "bands", "band_powers"}``: lists of
+            floats, band limits as ``[low, high]``.
+
+        """
+        keep = self.freqs <= fmax if fmax is not None else slice(None)
+        return {
+            "method": self.method,
+            "freqs": [float(f) for f in self.freqs[keep]],
+            "psd": [float(p) for p in self.psd[keep]],
+            "bands": {band: [low, high] for band, (low, high) in self.bands.items()},
+            "band_powers": self.band_powers,
+        }
+
+
+def power_spectrum(
+    rr,
+    method: str = "lomb",
+    fs: float = 4.0,
+    order: int = 16,
+    window_sec: float = DEFAULT_WINDOW_SEC,
+) -> PowerSpectrum:
+    """Compute the power spectral density of an RR series.
+
+    The spectrum :func:`frequency_domain` integrates, and the charts draw:
+    the band powers of the result equal the ``"VLF"``, ``"LF"`` and ``"HF"``
+    values of :func:`frequency_domain` called with the same arguments.
+
+    Added in 0.12.0.
+
+    Args:
+        rr: An ``RRSeries`` instance.
+        method: ``"lomb"`` (default, on the beat times), ``"welch"`` or
+            ``"ar"`` (on the series interpolated at ``fs`` Hz); see
+            :func:`frequency_domain`.
+        fs: Interpolation frequency (Hz), for ``"welch"`` and ``"ar"``.
+        order: AR model order, for ``"ar"``.
+        window_sec: Welch segment length (s), for ``"welch"``.
+
+    Returns:
+        The :class:`PowerSpectrum`: frequencies, PSD and band limits.
+
+    Raises:
+        ValueError: If ``method`` is not ``"lomb"``, ``"welch"`` or ``"ar"``.
+
+    """
+    if method not in SPECTRUM_METHODS:
+        raise ValueError(f"Unknown method {method!r}. Choose 'welch', 'ar' or 'lomb'.")
+
+    if method == "lomb":
+        freqs, psd = _lomb_psd(rr)
+    else:
+        _, interp_rr = _interpolate(rr, fs)
+        if method == "welch":
+            freqs, psd = _welch_psd(interp_rr, fs, window_sec=window_sec)
+        else:
+            freqs, psd = _ar_psd(interp_rr, fs=fs, order=order)
+    return PowerSpectrum(
+        freqs=freqs, psd=psd, method=method, bands=dict(FREQUENCY_BANDS)
+    )
+
+
 def frequency_domain(
     rr,
     fs: float = 4.0,
@@ -40,8 +170,9 @@ def frequency_domain(
 ) -> dict:
     """Compute frequency-domain HRV metrics from an RR interval series.
 
-    The Power Spectral Density (PSD) is estimated by the chosen method and
-    integrated over three physiological frequency bands:
+    The Power Spectral Density (PSD) is estimated by the chosen method
+    (:func:`power_spectrum`, which returns the spectrum itself, for a chart)
+    and integrated over three physiological frequency bands:
 
     * **VLF** (0.003 – 0.04 Hz): very-low-frequency power, linked to
       thermoregulation and hormonal activity.
@@ -121,25 +252,12 @@ def frequency_domain(
         ValueError: If ``method`` is not ``"welch"``, ``"ar"`` or ``"lomb"``.
 
     """
-    if method not in ("welch", "ar", "lomb"):
-        raise ValueError(f"Unknown method {method!r}. Choose 'welch', 'ar' or 'lomb'.")
-
-    if method == "lomb":
-        freqs, psd = _lomb_psd(rr)
-    else:
-        _, interp_rr = _interpolate(rr, fs)
-        if method == "welch":
-            freqs, psd = _welch_psd(interp_rr, fs, window_sec=window_sec)
-        else:
-            freqs, psd = _ar_psd(interp_rr, fs=fs, order=order)
-
-    # ======================
-    # Band power integration
-    # ======================
-
-    vlf = _band_power(freqs, psd, *_VLF_BAND)
-    lf = _band_power(freqs, psd, *_LF_BAND)
-    hf = _band_power(freqs, psd, *_HF_BAND)
+    spectrum = power_spectrum(
+        rr, method=method, fs=fs, order=order, window_sec=window_sec
+    )
+    vlf = spectrum.band_power("VLF")
+    lf = spectrum.band_power("LF")
+    hf = spectrum.band_power("HF")
 
     tp = vlf + lf + hf
 

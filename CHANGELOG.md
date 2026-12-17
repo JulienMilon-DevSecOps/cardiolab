@@ -5,7 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.12.0] - 2026-12-17
+
+### Added — spectrum and Poincaré data without matplotlib (#73)
+
+* `cardiolab.features.power_spectrum(rr, method="lomb", fs, order, window_sec) ->
+  PowerSpectrum`: frequencies, PSD, VLF/LF/HF limits, `band_power(band)`,
+  `band_powers`, `to_dict(fmax)` (JSON). `frequency_domain()` now integrates this
+  spectrum: its VLF, LF and HF equal the band powers of `power_spectrum()` with the same
+  arguments.
+* `cardiolab.features.poincare_points(rr) -> PoincarePoints`: RR(n), RR(n+1), SD1, SD2
+  (from `sd1()` / `sd2()`), centre, `ratio`, `to_dict()` (JSON, ratio `None` instead of
+  NaN).
+* `FREQUENCY_BANDS` (band limits) and `SPECTRUM_METHODS`, public.
+* Charts unchanged (checked pixel by pixel): `spectral_plots`, `coherence_plots`,
+  `nonlinear_plots` and `dashboard_plots` use these two functions instead of the private
+  `_interpolate`, `_welch_psd`, `_ar_psd` and their own SD1/SD2 computation.
+* Tests: band powers and SD1/SD2 compared to the metrics on every sample recording, for
+  the three methods; no matplotlib import.
+* Docs: `docs/features/frequency_domain.md`, `docs/features/nonlinear.md`, README.
+
+### Added — recognise a file and suggest its type (#72)
+
+* `cardiolab.sensors_tools.inspect_recording(path) -> RecordingInfo`: recognises the
+  format from the content, whatever the extension (`rr_text`, `rr_csv` — Polar and Garmin
+  CSV share it, `,` `;` or tab — `hrv4training_csv`, `garmin_fit`), lists the recordings
+  (date when the file gives it, RR intervals, beats, duration, signal quality) and
+  suggests their type with the reason: `workout` (FIT activity with a sport),
+  `orthostatic` (rise found by `detect_phases`, lying and standing phases ≥ 4 min,
+  standing HR ≤ 110 bpm), `resting` (1–30 min, mean HR ≤ 100 bpm, drift ≤ 10 bpm between
+  the first and the last third, no slow paced breathing — coherence score < 40 % or peak
+  outside 4–8 breaths/min, so that a coherence session or a deep-breathing test is not
+  taken for a morning measurement) or `unknown`. Only these two protocols are recognised
+  from RR intervals: a recording with an effort gives `unknown`, its reason says so, and
+  the user chooses the protocol. HRV4Training: one recording per day, days without RR
+  intervals kept and flagged.
+* `suggest_type(rr)`: the same rules on an `RRSeries`.
+* Distinct errors, all `ValueError`: `UnknownFormatError`, `UnreadableFileError`,
+  `NoRRIntervalsError` (base `RecordingError`).
+* Internal: `garmin._read_hrv` shared by `parse_garmin_fit` and the inspection (the FIT
+  file is opened once).
+* Docs: `docs/sensors/inspect.md`.
+
+### Added — delete one measurement (#71)
+
+* `HRVRepository.delete_measurement(user_id, protocol, date) -> bool`: deletes the result
+  of one protocol on one day and its raw intervals (`hrv_raw_sessions`, same
+  `(user_id, date, protocol)`), inside the caller's transaction, all or nothing
+  (savepoint). `False` when the measurement does not exist; `ValueError` for an unknown
+  protocol. Other days, protocols, users and training sessions are untouched; later
+  scores are recomputed with `reprocess_sessions(since=…)`.
+* `cardiolab.database.MEASUREMENT_PROTOCOLS`: the 10 protocols stored once per day
+  (`resting` … `hr_max_test`), names of the `save_*` methods, with their table.
+* Tests: unit (statements, savepoint, dates) and integration for each of the 10 protocols.
+* Docs: migration guide, « Deleting one measurement ».
 
 ### Changed — tests use the local Postgres of the identity/ stack
 

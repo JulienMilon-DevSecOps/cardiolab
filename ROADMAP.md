@@ -37,6 +37,7 @@ starts once the previous one is tagged. Each item maps to one GitLab issue
 | [v0.9.0](#v090--ppg--prv-p3) | P3 | PPG signals / pulse rate variability — **ready 2026-11-13** (checked on synthetic pulse waves; not yet compared with a chest strap) | — | No |
 | [v0.10.0](#v0100--hrmax-field-test-p3) | P3 | HRmax field test, observed HRmax — **ready 2026-11-13** (checked on synthetic sessions; observed HRmax tried on the author's files; no real field test yet) | V009 | No (new protocol; HRmax-based values change only if the athlete adopts the measured HRmax) |
 | [v0.11.0](#v0110--code-maintenance-p2) | P2 | Code maintenance: shared helpers, single schema (migrations only), repository split — **ready 2026-12-01** (no public API change) | — | No |
+| [v0.12.0](#v0120--needs-of-the-api-p1) | P1 | Needs of cardioanalysis-api: delete one measurement, recognise a file and suggest its type, chart data without matplotlib — **ready 2026-12-17** (type suggestion checked on the sample recordings; no real FIT, coherence or Ewing file tried) | — | No |
 
 ---
 
@@ -146,6 +147,15 @@ Ready 2026-12-01 (planned 2026-11-13, after a review of the whole package). No D
 * ✅ **Review of examples, notebooks and docs**: two broken snippets (`repo.conn`, `compute_time_domain`), broken links and out-of-date text fixed.
 
 Later, with the first cardioanalysis-api endpoints: chart data as JSON-ready series, separated from the matplotlib drawing (backlog).
+
+## v0.12.0 — Needs of the API (P1)
+
+Ready 2026-12-17. Three issues opened from `cardioanalysis-api` (V-0.4.0). No DB change, no change to computed values, charts identical.
+
+* ✅ **Delete one measurement (#71)**: `HRVRepository.delete_measurement(user_id, protocol, date)` removes the protocol result and the raw intervals of that day, in the caller's transaction; `MEASUREMENT_PROTOCOLS` lists the 10 protocols stored once per day. Later scores are recomputed with `reprocess_sessions(since=…)`.
+* ✅ **Recognise a file (#72)**: `inspect_recording(path)` recognises the format from the content (RR text or CSV, HRV4Training, FIT), lists the recordings and suggests `resting`, `orthostatic`, `workout` or `unknown` with the reason. Only the morning measurement and the orthostatic test are recognised from RR intervals; efforts, coherence and deep breathing give `unknown` and the user chooses. Distinct errors (unknown format, unreadable, no RR intervals).
+* ✅ **Chart data (#73)**: `power_spectrum(rr)` and `poincare_points(rr)`, with `to_dict()` for JSON — first part of the chart-data backlog; `frequency_domain()` and the existing charts use them.
+* To check on real files: a running `.fit`, a coherence session and an Ewing test through `inspect_recording`.
 
 ---
 

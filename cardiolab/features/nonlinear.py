@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy.spatial import cKDTree
@@ -116,6 +118,80 @@ def sd_ratio(rr) -> float:
     if sd2_val == 0.0:
         return float("nan")
     return float(sd1(rr) / sd2_val)
+
+
+@dataclass(frozen=True)
+class PoincarePoints:
+    """Poincaré cloud of an RR series, the data of a Poincaré chart.
+
+    Each point is a pair of consecutive intervals ``(RR(n), RR(n+1))``. The
+    SD1/SD2 ellipse is centred on :attr:`center` and turned 45°: SD2 along
+    the identity line ``y = x``, SD1 across it.
+
+    Attributes:
+        rr_n: RR(n), x of each point (ms).
+        rr_n1: RR(n+1), y of each point (ms).
+        sd1: SD1 (ms), :func:`sd1`.
+        sd2: SD2 (ms), :func:`sd2`.
+        center: Centre of the cloud ``(mean RR(n), mean RR(n+1))`` (ms).
+
+    Added in 0.12.0.
+
+    """
+
+    rr_n: np.ndarray
+    rr_n1: np.ndarray
+    sd1: float
+    sd2: float
+    center: tuple[float, float]
+
+    @property
+    def ratio(self) -> float:
+        """SD1/SD2, ``nan`` when SD2 is zero (as :func:`sd_ratio`)."""
+        return self.sd1 / self.sd2 if self.sd2 > 0.0 else float("nan")
+
+    def to_dict(self) -> dict:
+        """Return a JSON-serialisable dict, for a chart drawn elsewhere.
+
+        Returns:
+            ``{"rr_n", "rr_n1", "sd1", "sd2", "center", "ratio"}``: lists of
+            floats, ``center`` as ``[x, y]``, ``ratio`` ``None`` when SD2 is
+            zero (JSON has no NaN).
+
+        """
+        ratio = self.ratio
+        return {
+            "rr_n": [float(v) for v in self.rr_n],
+            "rr_n1": [float(v) for v in self.rr_n1],
+            "sd1": self.sd1,
+            "sd2": self.sd2,
+            "center": [self.center[0], self.center[1]],
+            "ratio": None if np.isnan(ratio) else ratio,
+        }
+
+
+def poincare_points(rr) -> PoincarePoints:
+    """Return the Poincaré cloud of an RR series with SD1, SD2 and its centre.
+
+    SD1 and SD2 are those of :func:`sd1` and :func:`sd2`; the points are the
+    pairs of consecutive intervals. Added in 0.12.0.
+
+    Args:
+        rr: An ``RRSeries`` instance (at least 2 intervals).
+
+    Returns:
+        The :class:`PoincarePoints`.
+
+    """
+    intervals = np.asarray(rr.intervals, dtype=float)
+    rr_n, rr_n1 = intervals[:-1], intervals[1:]
+    return PoincarePoints(
+        rr_n=rr_n,
+        rr_n1=rr_n1,
+        sd1=float(sd1(rr)),
+        sd2=float(sd2(rr)),
+        center=(float(np.mean(rr_n)), float(np.mean(rr_n1))),
+    )
 
 
 def dfa_alpha1(rr, n_min: int = 4, n_max: int = 16) -> float:

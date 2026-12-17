@@ -22,10 +22,8 @@ from cardiolab.features.frequency_domain import (
     _LF_BAND,
     _VLF_BAND,
     _band_power,
-    _interpolate,
+    power_spectrum,
 )
-from cardiolab.features.frequency_domain import _ar_psd as _ar_psd_raw
-from cardiolab.features.frequency_domain import _welch_psd as _welch_psd_raw
 from cardiolab.labels import lbl
 from cardiolab.protocols.resting import HRVFeatures
 from cardiolab.signals.rr import RRSeries
@@ -63,8 +61,8 @@ _RADAR_METRICS: list[tuple[str, str, float, float]] = [
 
 
 # ── Private helpers (signal-level) ──────────────────────────────────────────
-# Low-level primitives (_interpolate, _welch_psd, _ar_psd, _band_power) and
-# band constants (_VLF_BAND, _LF_BAND, _HF_BAND) are imported from
+# The spectrum (power_spectrum), band integration (_band_power) and band
+# constants (_VLF_BAND, _LF_BAND, _HF_BAND) come from
 # cardiolab.features.frequency_domain — the single source of truth.
 
 
@@ -77,9 +75,8 @@ def _compute_psd(
     """Compute the one-sided PSD of an RR interval series.
 
     This is the single entry-point for PSD estimation within the visualization
-    layer.  It interpolates the :class:`~cardiolab.signals.rr.RRSeries` onto a
-    uniform time grid at ``fs`` Hz and then delegates to the appropriate
-    estimator from :mod:`cardiolab.features.frequency_domain`:
+    layer: :func:`~cardiolab.features.frequency_domain.power_spectrum` on the
+    series interpolated at ``fs`` Hz:
 
     * ``"welch"`` — Welch's periodogram.  Smoothed estimate, optimal for
       recordings ≥ 5 min (≥ 256 interpolated samples at 4 Hz).
@@ -98,10 +95,8 @@ def _compute_psd(
         Tuple ``(freqs, psd)``: one-sided frequency axis (Hz) and PSD (ms²/Hz).
 
     """
-    _, signal = _interpolate(rr, fs)
-    if method == "welch":
-        return _welch_psd_raw(signal, fs)
-    return _ar_psd_raw(signal, fs=fs, order=order)
+    spectrum = power_spectrum(rr, method=method, fs=fs, order=order)
+    return spectrum.freqs, spectrum.psd
 
 
 def _fill_bands(

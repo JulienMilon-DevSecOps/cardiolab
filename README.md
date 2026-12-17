@@ -210,6 +210,11 @@ French labels:
 | `training_load_plots` | ATL / CTL / freshness, load per sport |
 | `dashboard_plots` | One-page dashboards: per session, per protocol, heatmap over time |
 
+To draw a chart elsewhere (web page, another library), the data come without matplotlib:
+`power_spectrum(rr)` (frequencies, PSD, VLF/LF/HF limits and powers) and
+`poincare_points(rr)` (RR(n), RR(n+1), SD1, SD2, centre), both in `cardiolab.features`,
+with `to_dict()` for JSON.
+
 For the orthostatic test, for example:
 
 ```python
@@ -258,7 +263,9 @@ with HRVRepository.from_env() as repo:     # connection settings from environmen
 ```
 
 Raw intervals are kept, so when a release improves a calculation, `reprocess_sessions()`
-recomputes the whole history (dry run first).
+recomputes the whole history (dry run first). A failed recording is removed with
+`delete_measurement(user_id, "resting", date)`; all of a user's data with
+`delete_user_data(user_id)`.
 → [`docs/database/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/database)
 
 ---
@@ -272,6 +279,11 @@ recomputes the whole history (dry run first).
 | Garmin | `.fit`, `.csv` | `parse_garmin_fit()`, `parse_garmin_csv()` | `garmin` |
 | Apple Health | `export.xml` (SDNN only — Apple does not export beat intervals) | `parse_apple_health_export()` | — |
 | Raw pulse wave (PPG: phone camera, optical sensor with a logger) — at rest only | `.csv` | `parse_ppg_csv()` → `PPGSignal.to_rr()` | — |
+
+Not sure what a file is? `inspect_recording(path)` recognises the format from the content
+(RR text or CSV, HRV4Training, FIT — whatever the extension) and suggests the type —
+morning measurement, orthostatic test or workout — with the reason
+([`docs/sensors/inspect.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/docs/sensors/inspect.md)).
 
 A chest strap gives the most accurate intervals. Recording guides per sensor:
 [`docs/sensors/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/sensors).

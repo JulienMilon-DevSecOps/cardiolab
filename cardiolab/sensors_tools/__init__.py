@@ -14,10 +14,32 @@ from cardiolab.sensors_tools.garmin import (
     parse_garmin_fit,
 )
 from cardiolab.sensors_tools.hrv4training import parse_hrv4training_csv, to_rrseries
+from cardiolab.sensors_tools.inspect import (
+    RECORDING_FORMATS,
+    RECORDING_TYPES,
+    NoRRIntervalsError,
+    Recording,
+    RecordingError,
+    RecordingInfo,
+    UnknownFormatError,
+    UnreadableFileError,
+    inspect_recording,
+    suggest_type,
+)
 from cardiolab.sensors_tools.polar import parse_rr_file
 from cardiolab.sensors_tools.ppg import parse_ppg_csv
 
 __all__ = [
+    "inspect_recording",
+    "suggest_type",
+    "RecordingInfo",
+    "Recording",
+    "RECORDING_FORMATS",
+    "RECORDING_TYPES",
+    "RecordingError",
+    "UnknownFormatError",
+    "UnreadableFileError",
+    "NoRRIntervalsError",
     "parse_rr_file",
     "parse_hrv4training_csv",
     "to_rrseries",

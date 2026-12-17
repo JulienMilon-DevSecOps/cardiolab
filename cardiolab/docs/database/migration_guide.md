@@ -187,3 +187,32 @@ with HRVRepository.from_env() as repo:
 - **Logs** — only the counts (`User data deleted: N rows in 9 tables`), never the
   `user_id`.
 
+
+## Deleting one measurement
+
+`HRVRepository.delete_measurement(user_id, protocol, date)` (v0.12.0) deletes a single
+measurement — for example a failed recording: the result row of that protocol on that
+day, and the raw intervals stored under the same `(user_id, date, protocol)`.
+
+```python
+with HRVRepository.from_env() as repo:
+    repo.delete_measurement(user_id, "resting", "2026-12-17")   # True; False if absent
+```
+
+| `protocol` | Result table |
+|---|---|
+| `resting`, `orthostatic`, `coherence`, `hrr`, `drift`, `vo2max` | `hrv_features`, `hrv_orthostatic`, `hrv_coherence`, `hrv_hrr`, `hrv_drift`, `hrv_vo2max` |
+| `dfa_thresholds`, `lsct`, `autonomic_tests`, `hr_max_test` | `hrv_dfa_thresholds`, `hrv_lsct`, `hrv_autonomic_tests`, `hrv_hr_max_tests` |
+
+The list is `cardiolab.database.MEASUREMENT_PROTOCOLS`; an unknown name raises
+`ValueError`. Raw intervals are matched on the `protocol` given to `save_raw_session`,
+so store them under these names.
+
+- **Same transaction as the caller** — committed when the `with` block exits; on any
+  error the part already deleted is undone (savepoint) and the exception is raised.
+- **Nothing else changes** — other days, protocols and users are untouched; training
+  sessions are not measurements and are not touched.
+- **Later scores are not recomputed** — a resting or orthostatic score uses the
+  previous days as its baseline: after deleting one, run
+  `reprocess_sessions(repo, user_id, since=date)` (dry run first) — see
+  [reprocessing](reprocessing.md).

@@ -2681,6 +2681,170 @@ class TestDeleteUserDataIntegration:
             conn.close()
 
 
+class TestDeleteMeasurementUnit:
+    """``delete_measurement`` — arguments, statements, transaction (mocked connection)."""
+
+    def test_unknown_protocol(self):
+        """ValueError listing the protocols, before any database access."""
+        repo = HRVRepository("h", "db", "u", "p")
+        with pytest.raises(ValueError, match="Unknown protocol 'rest'.*resting"):
+            repo.delete_measurement("u1", "rest", "2026-12-17")
+
+    def test_empty_user(self):
+        """An empty user_id is refused."""
+        repo = HRVRepository("h", "db", "u", "p")
+        with pytest.raises(ValueError, match="user_id"):
+            repo.delete_measurement(" ", "resting", "2026-12-17")
+
+    def test_every_protocol_has_a_table(self):
+        """Every protocol maps to a table attribute of the repository."""
+        from cardiolab.database import MEASUREMENT_PROTOCOLS
+
+        repo = HRVRepository("h", "db", "u", "p")
+        tables = {getattr(repo, s.table_attr) for s in MEASUREMENT_PROTOCOLS.values()}
+        assert len(tables) == len(MEASUREMENT_PROTOCOLS) == 10
+
+    def test_result_and_raw_deleted_in_a_savepoint(self):
+        """Result row, then raw intervals of the same protocol and day; True."""
+        from datetime import date
+
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _erasure_cursor(repo, rowcount=1)
+        assert repo.delete_measurement("u1", "lsct", date(2026, 12, 17)) is True
+        executed = _executed(cur)
+        assert executed[0] == "SAVEPOINT cardiolab_delete_measurement;"
+        assert executed[-1] == "RELEASE SAVEPOINT cardiolab_delete_measurement;"
+        deletes = [c for c in cur.execute.call_args_list if "DELETE" in repr(c.args[0])]
+        assert "hrv_lsct" in repr(deletes[0].args[0])
+        assert deletes[0].args[1] == ("u1", "2026-12-17")
+        assert "hrv_raw_sessions" in repr(deletes[1].args[0])
+        assert deletes[1].args[1] == ("u1", "2026-12-17", "lsct")
+
+    def test_nothing_to_delete(self):
+        """No row and no table: False, no error."""
+        repo = HRVRepository("h", "db", "u", "p")
+        _erasure_cursor(repo, rowcount=0)
+        assert repo.delete_measurement("u1", "resting", "2026-12-17T07:00") is False
+        from datetime import datetime
+
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _erasure_cursor(repo, rowcount=0)
+        repo.delete_measurement("u1", "resting", datetime(2026, 12, 17, 7, 30))
+        params = [c.args[1] for c in cur.execute.call_args_list if len(c.args) > 1]
+        assert ("u1", "2026-12-17") in params
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _erasure_cursor(repo, existing=False)
+        assert repo.delete_measurement("u1", "resting", "2026-12-17") is False
+        assert not any("DELETE" in t for t in _executed(cur))
+
+    def test_error_rolls_back_and_raises(self):
+        """A failing DELETE undoes the part already deleted."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _erasure_cursor(repo, fail_on="hrv_raw_sessions")
+        with pytest.raises(RuntimeError, match="delete failed"):
+            repo.delete_measurement("u1", "resting", "2026-12-17")
+        executed = _executed(cur)
+        assert executed[-1] == "ROLLBACK TO SAVEPOINT cardiolab_delete_measurement;"
+
+
+@_integration_skipif
+@pytest.mark.integration
+class TestDeleteMeasurementIntegration:
+    """``delete_measurement`` against PostgreSQL, for every protocol."""
+
+    _USER = "test-delete-measurement"
+    _OTHER = "test-delete-measurement-other"
+    _DAY = "2099-12-01"
+    _TABLES = {
+        attr: f"_cardiolab_test_delm_{i}"
+        for i, attr in enumerate(USER_DATA_TABLE_ATTRS)
+    }
+
+    @pytest.fixture(autouse=True)
+    def _setup_teardown(self):
+        """Every user table created empty, both test users removed after."""
+        for table in self._TABLES.values():
+            _test_table_drop(table)
+        with _repo_from_test_env(**self._TABLES) as repo:
+            for method in (
+                "create_table",
+                "create_orthostatic_table",
+                "create_coherence_table",
+                "create_hrr_table",
+                "create_drift_table",
+                "create_vo2max_table",
+                "create_dfa_thresholds_table",
+                "create_lsct_table",
+                "create_autonomic_tests_table",
+                "create_hr_max_tests_table",
+                "create_raw_sessions_table",
+                "create_training_sessions_table",
+                "create_user_profiles_table",
+            ):
+                getattr(repo, method)()
+        yield
+        for table in self._TABLES.values():
+            _test_table_drop(table)
+
+    @staticmethod
+    def _raw(repo: HRVRepository, user: str) -> set[tuple[str, str]]:
+        """``(date, protocol)`` of the raw sessions of ``user``."""
+        return {(str(s["date"]), s["protocol"]) for s in repo.list_raw_sessions(user)}
+
+    @pytest.mark.parametrize(
+        "protocol",
+        [
+            "resting",
+            "orthostatic",
+            "coherence",
+            "hrr",
+            "drift",
+            "vo2max",
+            "dfa_thresholds",
+            "lsct",
+            "autonomic_tests",
+            "hr_max_test",
+        ],
+    )
+    def test_deletes_one_measurement_only(self, protocol):
+        """Result and raw RR of that day go; other days, protocols and users stay."""
+        from cardiolab.database import MEASUREMENT_PROTOCOLS
+        from cardiolab.datasets import load_sample
+
+        rest = load_sample("resting", 0)
+        others = {"2099-12-02": protocol, self._DAY: "other_protocol"}
+        with _repo_from_test_env(**self._TABLES) as repo:
+            for user in (self._USER, self._OTHER):
+                TestDeleteUserDataIntegration._fill(repo, user)
+                repo.save_raw_session(rest, user, self._DAY, protocol)
+                for day, proto in others.items():
+                    repo.save_raw_session(rest, user, day, proto)
+
+        with _repo_from_test_env(**self._TABLES) as repo:
+            assert repo.delete_measurement(self._USER, protocol, self._DAY) is True
+        with _repo_from_test_env(**self._TABLES) as repo:
+            assert repo.delete_measurement(self._USER, protocol, self._DAY) is False
+
+            table = self._TABLES[MEASUREMENT_PROTOCOLS[protocol].table_attr]
+            protocol_tables = {
+                self._TABLES[s.table_attr] for s in MEASUREMENT_PROTOCOLS.values()
+            }
+            user_rows = TestDeleteUserDataIntegration._count(
+                repo, self._USER, protocol_tables
+            )
+            other_rows = TestDeleteUserDataIntegration._count(
+                repo, self._OTHER, protocol_tables
+            )
+            assert user_rows == {t: int(t != table) for t in protocol_tables}
+            assert set(other_rows.values()) == {1}
+
+            kept = {(d, p) for d, p in others.items()}
+            if protocol != "resting":
+                kept.add((self._DAY, "resting"))  # raw resting saved by _fill
+            assert self._raw(repo, self._USER) == kept
+            assert (self._DAY, protocol) in self._raw(repo, self._OTHER)
+
+
 @_integration_skipif
 @pytest.mark.integration
 class TestUserTablesGuard:
