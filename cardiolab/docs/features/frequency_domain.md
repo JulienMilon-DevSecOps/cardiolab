@@ -212,6 +212,33 @@ result = orthostatic_hrv(rr, method="ar")
 | LF | 0.04 – 0.15 Hz | Baroreflex, mixed sympathetic + parasympathetic |
 | HF | 0.15 – 0.40 Hz | Respiratory sinus arrhythmia (parasympathetic) |
 
+The limits are public in `cardiolab.features.FREQUENCY_BANDS` (lower bound included,
+upper excluded).
+
+---
+
+## The spectrum itself — `power_spectrum()`
+
+Added in 0.12.0. To draw the spectrum elsewhere (a web page, another library), without
+matplotlib:
+
+```python
+from cardiolab.features import power_spectrum
+
+spectrum = power_spectrum(rr)            # same arguments and defaults as frequency_domain()
+spectrum.freqs, spectrum.psd             # Hz, ms²/Hz (numpy arrays)
+spectrum.bands                           # {"VLF": (0.003, 0.04), "LF": (0.04, 0.15), "HF": (0.15, 0.40)}
+spectrum.band_powers                     # {"VLF": …, "LF": …, "HF": …} in ms²
+spectrum.to_dict(fmax=0.4)               # JSON-ready lists, frequencies up to 0.4 Hz
+```
+
+`frequency_domain()` integrates this spectrum: `spectrum.band_power("LF")` is exactly
+`frequency_domain(rr)["LF"]` with the same `method`, `fs`, `order` and `window_sec`.
+
+The method matters: `frequency_domain()` and `power_spectrum()` default to `"lomb"`,
+while the spectrum charts (`plot_psd_welch`, dashboards) draw `"welch"` or `"ar"`. To
+show the spectrum behind the stored values, draw `power_spectrum(rr)` (Lomb).
+
 ---
 
 ## Absolute band powers

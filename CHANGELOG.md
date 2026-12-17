@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — spectrum and Poincaré data without matplotlib (#73)
+
+* `cardiolab.features.power_spectrum(rr, method="lomb", fs, order, window_sec) ->
+  PowerSpectrum`: frequencies, PSD, VLF/LF/HF limits, `band_power(band)`,
+  `band_powers`, `to_dict(fmax)` (JSON). `frequency_domain()` now integrates this
+  spectrum: its VLF, LF and HF equal the band powers of `power_spectrum()` with the same
+  arguments.
+* `cardiolab.features.poincare_points(rr) -> PoincarePoints`: RR(n), RR(n+1), SD1, SD2
+  (from `sd1()` / `sd2()`), centre, `ratio`, `to_dict()` (JSON, ratio `None` instead of
+  NaN).
+* `FREQUENCY_BANDS` (band limits) and `SPECTRUM_METHODS`, public.
+* Charts unchanged (checked pixel by pixel): `spectral_plots`, `coherence_plots`,
+  `nonlinear_plots` and `dashboard_plots` use these two functions instead of the private
+  `_interpolate`, `_welch_psd`, `_ar_psd` and their own SD1/SD2 computation.
+* Tests: band powers and SD1/SD2 compared to the metrics on every sample recording, for
+  the three methods; no matplotlib import.
+* Docs: `docs/features/frequency_domain.md`, `docs/features/nonlinear.md`, README.
+
 ### Added — recognise a file and suggest its type (#72)
 
 * `cardiolab.sensors_tools.inspect_recording(path) -> RecordingInfo`: recognises the

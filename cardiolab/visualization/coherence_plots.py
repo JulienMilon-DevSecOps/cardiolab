@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
-from cardiolab.features.frequency_domain import _ar_psd, _interpolate
+from cardiolab.features.frequency_domain import power_spectrum
 from cardiolab.labels import lbl
 from cardiolab.protocols.cardiac_coherence import CoherenceResult
 from cardiolab.signals.rr import RRSeries
@@ -104,9 +104,9 @@ def plot_coherence_psd(
     check_rr(rr, _MIN_INTERVALS_PSD)
     check_type(result, CoherenceResult, "result")
 
-    _, interp_rr = _interpolate(rr, fs)
     try:
-        freqs, psd = _ar_psd(interp_rr, fs=fs, order=order)
+        spectrum = power_spectrum(rr, method="ar", fs=fs, order=order)
+        freqs, psd = spectrum.freqs, spectrum.psd
     except Exception:  # noqa: BLE001
         freqs = np.linspace(0, fs / 2, 128)
         psd = np.zeros_like(freqs)

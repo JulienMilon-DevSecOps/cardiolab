@@ -146,6 +146,26 @@ accumulating fatigue, as SD1 drops faster than SD2. An **increasing SD1/SD2**
 
 ---
 
+### The cloud itself — `poincare_points()`
+
+Added in 0.12.0. To draw the Poincaré plot elsewhere, without matplotlib:
+
+```python
+from cardiolab.features import poincare_points
+
+points = poincare_points(rr)
+points.rr_n, points.rr_n1        # x = RR(n), y = RR(n+1), ms (numpy arrays)
+points.sd1, points.sd2           # equal to sd1(rr) and sd2(rr)
+points.center                    # (mean RR(n), mean RR(n+1)): centre of the ellipse
+points.ratio                     # SD1/SD2, nan when SD2 = 0
+points.to_dict()                 # JSON-ready (ratio None instead of nan)
+```
+
+The SD1/SD2 ellipse is centred on `center` and turned 45°: semi-axis SD2 along the
+identity line `y = x`, semi-axis SD1 across it — as drawn by `plot_poincare()`.
+
+---
+
 ## Detrended Fluctuation Analysis (DFA α1)
 
 **Field**: `dfa_alpha1` | **Unit**: dimensionless
