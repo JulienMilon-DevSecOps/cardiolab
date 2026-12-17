@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — delete one measurement (#71)
+
+* `HRVRepository.delete_measurement(user_id, protocol, date) -> bool`: deletes the result
+  of one protocol on one day and its raw intervals (`hrv_raw_sessions`, same
+  `(user_id, date, protocol)`), inside the caller's transaction, all or nothing
+  (savepoint). `False` when the measurement does not exist; `ValueError` for an unknown
+  protocol. Other days, protocols, users and training sessions are untouched; later
+  scores are recomputed with `reprocess_sessions(since=…)`.
+* `cardiolab.database.MEASUREMENT_PROTOCOLS`: the 10 protocols stored once per day
+  (`resting` … `hr_max_test`), names of the `save_*` methods, with their table.
+* Tests: unit (statements, savepoint, dates) and integration for each of the 10 protocols.
+* Docs: migration guide, « Deleting one measurement ».
+
 ### Changed — tests use the local Postgres of the identity/ stack
 
 * `tests/conftest.py`: integration tests now start only the `postgres` service of the

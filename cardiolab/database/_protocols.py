@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+from datetime import date as _date
+
+from psycopg2 import sql
+
 from cardiolab.database._rows import (
     OrthostaticRecord,
     _build_ortho_row,
@@ -22,6 +27,7 @@ from cardiolab.database._tables import (
     _ORTHOSTATIC,
     _RESTING,
     _VO2MAX,
+    MEASUREMENT_PROTOCOLS,
     _upsert_query,
 )
 from cardiolab.protocols.autonomic_tests import (
@@ -665,3 +671,86 @@ class _ProtocolsMixin:
 
         """
         return self._select(_HR_MAX_TEST, user_id)
+
+    # ── One measurement — deletion ────────────────────────────────────────
+
+    def delete_measurement(
+        self, user_id: str, protocol: str, date: str | _date
+    ) -> bool:
+        """Delete one measurement: the result of ``protocol`` on ``date`` and its raw RR.
+
+        Removes the row of the protocol table and the raw intervals stored under
+        the same ``(user_id, date, protocol)`` in the raw sessions table, for
+        example a failed recording. Both deletions happen inside the caller's
+        transaction (committed when the ``with`` block exits); on any error, the
+        part already deleted is undone (savepoint) and the exception is raised.
+        A table that does not exist on this database is skipped.
+
+        The other days, protocols and users are not touched. Scores computed
+        later from this measurement (resting / orthostatic baselines) are not
+        recomputed: use ``reprocess_sessions(..., since=date)``.
+
+        Args:
+            user_id: Owner of the measurement.
+            protocol: One of :data:`MEASUREMENT_PROTOCOLS` — ``"resting"``,
+                ``"orthostatic"``, ``"coherence"``, ``"hrr"``, ``"drift"``,
+                ``"vo2max"``, ``"dfa_thresholds"``, ``"lsct"``,
+                ``"autonomic_tests"``, ``"hr_max_test"``.
+            date: Day of the measurement — ISO string (only ``[:10]`` is used)
+                or :class:`datetime.date`.
+
+        Returns:
+            ``True`` if something was deleted (result or raw intervals),
+            ``False`` if the measurement does not exist.
+
+        Raises:
+            ValueError: Unknown protocol, or empty ``user_id``.
+            RuntimeError: If called outside a ``with`` block.
+            psycopg2.Error: If a deletion fails (nothing is deleted).
+
+        Example::
+
+            with HRVRepository.from_env() as repo:
+                repo.delete_measurement(user_id, "resting", "2026-12-17")
+
+        """
+        if protocol not in MEASUREMENT_PROTOCOLS:
+            raise ValueError(
+                f"Unknown protocol {protocol!r}. "
+                f"Choose from {', '.join(MEASUREMENT_PROTOCOLS)}."
+            )
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise ValueError("user_id must be a non-empty string")
+        day = str(date)[:10]  # ISO string, date or datetime
+        result_table = getattr(self, MEASUREMENT_PROTOCOLS[protocol].table_attr)
+        deletions = (
+            (result_table, "date = %s", (user_id, day)),
+            (
+                self.raw_sessions_table_name,
+                "session_date = %s AND protocol = %s",
+                (user_id, day, protocol),
+            ),
+        )
+        deleted = 0
+        with self._conn_or_raise().cursor() as cur:
+            cur.execute("SAVEPOINT cardiolab_delete_measurement;")
+            try:
+                for table, condition, params in deletions:
+                    cur.execute("SELECT to_regclass(%s) IS NOT NULL;", (table,))
+                    if not cur.fetchone()[0]:
+                        continue
+                    cur.execute(
+                        sql.SQL("DELETE FROM {table} WHERE user_id = %s AND ").format(
+                            table=sql.Identifier(table)
+                        )
+                        + sql.SQL(condition + ";"),
+                        params,
+                    )
+                    deleted += cur.rowcount
+            except BaseException:
+                # Undo the part already deleted; keep the original error
+                with contextlib.suppress(Exception):
+                    cur.execute("ROLLBACK TO SAVEPOINT cardiolab_delete_measurement;")
+                raise
+            cur.execute("RELEASE SAVEPOINT cardiolab_delete_measurement;")
+        return deleted > 0

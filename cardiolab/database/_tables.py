@@ -93,6 +93,24 @@ _AUTONOMIC = _ProtocolTable(
     "autonomic_table_name", _AUTONOMIC_COLUMNS, _autonomic_from_row
 )
 
+MEASUREMENT_PROTOCOLS: dict[str, _ProtocolTable] = {
+    "resting": _RESTING,
+    "orthostatic": _ORTHOSTATIC,
+    "coherence": _COHERENCE,
+    "hrr": _HRR,
+    "drift": _DRIFT,
+    "vo2max": _VO2MAX,
+    "dfa_thresholds": _DFA_THRESHOLDS,
+    "lsct": _LSCT,
+    "autonomic_tests": _AUTONOMIC,
+    "hr_max_test": _HR_MAX_TEST,
+}
+"""Protocols stored once per user and day, by name.
+
+The names are those of the ``save_*`` methods, and the ``protocol`` value of
+their raw intervals in ``hrv_raw_sessions`` (:meth:`HRVRepository.save_raw_session`).
+"""
+
 
 # ======================
 # QUERY BUILDERS
