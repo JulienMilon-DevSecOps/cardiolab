@@ -39,6 +39,14 @@ Each protocol page has an « Equipment » section; indoor set-ups:
 
 ---
 
+## Unknown file? / Fichier inconnu ?
+
+`inspect_recording(path)` recognises the format from the content (RR text, RR CSV,
+HRV4Training, FIT) and suggests the type: resting, orthostatic, workout.
+→ [`inspect.md`](inspect.md)
+
+---
+
 ## Sensor documentation / Documentation par capteur
 
 - [Polar H10](polar.md) — chest strap, best accuracy / ceinture thoracique, meilleure précision

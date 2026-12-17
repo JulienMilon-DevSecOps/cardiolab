@@ -275,6 +275,11 @@ recomputes the whole history (dry run first). A failed recording is removed with
 | Apple Health | `export.xml` (SDNN only — Apple does not export beat intervals) | `parse_apple_health_export()` | — |
 | Raw pulse wave (PPG: phone camera, optical sensor with a logger) — at rest only | `.csv` | `parse_ppg_csv()` → `PPGSignal.to_rr()` | — |
 
+Not sure what a file is? `inspect_recording(path)` recognises the format from the content
+(RR text or CSV, HRV4Training, FIT — whatever the extension) and suggests the type —
+morning measurement, orthostatic test or workout — with the reason
+([`docs/sensors/inspect.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/docs/sensors/inspect.md)).
+
 A chest strap gives the most accurate intervals. Recording guides per sensor:
 [`docs/sensors/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/sensors).
 

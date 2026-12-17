@@ -75,14 +75,7 @@ def parse_garmin_fit(filepath: str | Path) -> RRSeries:
         raise FileNotFoundError(filepath)
 
     fitfile = _fitparse.FitFile(str(filepath))
-    rr_intervals: list[float] = []
-
-    for record in fitfile.get_messages("hrv"):
-        for data in record:
-            if data.name == "time" and data.value:
-                for interval in data.value:
-                    if interval is not None and interval > 0:
-                        rr_intervals.append(interval * 1000.0)
+    rr_intervals = _read_hrv(fitfile)
 
     if not rr_intervals:
         raise ValueError(f"No HRV messages found in FIT file: {filepath.name}")
@@ -486,6 +479,18 @@ def _held_peak(rec: FitRecords) -> float | None:
 
     peak = sustained_peak(rec.time_sec, rec.heart_rate)
     return round(peak.hr_max, 1) if math.isfinite(peak.hr_max) else None
+
+
+def _read_hrv(fitfile) -> list[float]:
+    """Collect the beat intervals of the ``hrv`` messages, in milliseconds."""
+    rr_intervals: list[float] = []
+    for record in fitfile.get_messages("hrv"):
+        for data in record:
+            if data.name == "time" and data.value:
+                for interval in data.value:
+                    if interval is not None and interval > 0:
+                        rr_intervals.append(interval * 1000.0)
+    return rr_intervals
 
 
 def _read_records(fitfile) -> FitRecords | None:
