@@ -80,6 +80,105 @@
       "position": "orthostatic",
       "beats": 694,
       "duration_sec": 609.0
+    },
+    {
+      "id": "orthostatic-2026-07-13",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-13.txt",
+      "date": "2026-07-13",
+      "recorded_at": "2026-07-13T08:51:12",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 748,
+      "duration_sec": 608.2
+    },
+    {
+      "id": "orthostatic-2026-07-15",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-15.txt",
+      "date": "2026-07-15",
+      "recorded_at": "2026-07-15T07:55:24",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 683,
+      "duration_sec": 606.2
+    },
+    {
+      "id": "orthostatic-2026-07-16",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-16.txt",
+      "date": "2026-07-16",
+      "recorded_at": "2026-07-16T07:22:26",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 673,
+      "duration_sec": 606.5
+    },
+    {
+      "id": "orthostatic-2026-07-17",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-17.txt",
+      "date": "2026-07-17",
+      "recorded_at": "2026-07-17T08:21:10",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 717,
+      "duration_sec": 606.9
+    },
+    {
+      "id": "orthostatic-2026-07-21",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-21.txt",
+      "date": "2026-07-21",
+      "recorded_at": "2026-07-21T08:34:12",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 720,
+      "duration_sec": 603.5
+    },
+    {
+      "id": "orthostatic-2026-07-23",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-23.txt",
+      "date": "2026-07-23",
+      "recorded_at": "2026-07-23T07:22:00",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 666,
+      "duration_sec": 608.7
+    },
+    {
+      "id": "orthostatic-2026-07-25",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-25.txt",
+      "date": "2026-07-25",
+      "recorded_at": "2026-07-25T08:10:26",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 643,
+      "duration_sec": 606.7
+    },
+    {
+      "id": "orthostatic-2026-07-27",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-27.txt",
+      "date": "2026-07-27",
+      "recorded_at": "2026-07-27T07:22:31",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 677,
+      "duration_sec": 606.3
+    },
+    {
+      "id": "orthostatic-2026-07-28",
+      "protocol": "orthostatic",
+      "file": "orthostatic/2026-07-28.txt",
+      "date": "2026-07-28",
+      "recorded_at": "2026-07-28T08:24:30",
+      "device": "Polar H10",
+      "position": "orthostatic",
+      "beats": 701,
+      "duration_sec": 606.2
     }
   ]
 }

@@ -19,7 +19,14 @@ features = resting_hrv(rr, auto_clean=True)
 | Protocol | Recordings | Dates | Duration | Position |
 |----------|-----------:|-------|----------|----------|
 | `resting` | 6 | 2026-04-24 → 2026-04-30 | 5.5 – 11.3 min | supine, morning |
-| `orthostatic` | 1 | 2026-05-17 | 10.2 min | supine → standing |
+| `orthostatic` | 10 | 2026-05-17, then 2026-07-13 → 2026-07-28 | 10.1 – 10.2 min | supine → standing |
+
+The nine orthostatic recordings of July 2026 form a series: from the seventh day, the
+readiness score of the supine phase has enough history to leave its neutral value (50).
+
+Les neuf tests orthostatiques de juillet 2026 forment une série : à partir du septième
+jour, le score de forme de la phase couchée a assez d'historique pour quitter sa valeur
+neutre (50).
 
 The full list (date, time, beats, duration) is in [`samples.json`](samples.json)
 and returned by `list_samples()`.

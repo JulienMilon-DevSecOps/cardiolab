@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added — orthostatic sample recordings (#75)
+
+* `cardiolab.datasets`: nine more orthostatic recordings of the author, from 2026-07-13 to
+  2026-07-28 (Polar H10, raw files, CC BY 4.0). There are now 6 resting and 10 orthostatic
+  samples. `load_sample("orthostatic", 0)` is still the recording of 2026-05-17;
+  `load_sample("orthostatic", -1)` is now that of 2026-07-28.
+
 ## [0.12.0] - 2026-12-17
 
 ### Added — spectrum and Poincaré data without matplotlib (#73)
