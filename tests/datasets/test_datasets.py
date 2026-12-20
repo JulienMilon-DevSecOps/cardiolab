@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from importlib.resources import files
+from importlib.resources import as_file, files
 
 import pytest
 
+from cardiolab.analytics.baseline import Baseline
+from cardiolab.analytics.scoring import orthostatic_readiness_score
 from cardiolab.datasets import list_samples, load_sample
 from cardiolab.protocols.orthostatic import OrthostaticResult, orthostatic_hrv
 from cardiolab.protocols.resting import resting_hrv
+from cardiolab.sensors_tools import inspect_recording
 from cardiolab.signals.rr import RRSeries
 
 
@@ -17,9 +20,9 @@ class TestListSamples:
     """list_samples() exposes the manifest."""
 
     def test_all_protocols(self):
-        """6 resting + 1 orthostatic recordings."""
+        """6 resting + 10 orthostatic recordings."""
         samples = list_samples()
-        assert len(samples) == 7
+        assert len(samples) == 16
         assert {s["protocol"] for s in samples} == {"resting", "orthostatic"}
 
     def test_filter_by_protocol_sorted_by_date(self):
@@ -52,7 +55,7 @@ class TestLoadSample:
 
     @pytest.mark.parametrize(
         ("protocol", "index"),
-        [("resting", i) for i in range(6)] + [("orthostatic", 0)],
+        [("resting", i) for i in range(6)] + [("orthostatic", i) for i in range(10)],
     )
     def test_matches_manifest(self, protocol, index):
         """Beat count and duration agree with the manifest entry."""
@@ -75,11 +78,16 @@ class TestLoadSample:
     def test_negative_index(self):
         """index=-1 → most recent recording."""
         assert load_sample("resting", -1).metadata["date"] == "2026-04-30"
+        assert load_sample("orthostatic", -1).metadata["date"] == "2026-07-28"
+
+    def test_first_orthostatic_sample_is_unchanged(self):
+        """The examples and notebooks rely on index 0."""
+        assert load_sample("orthostatic", 0).metadata["date"] == "2026-05-17"
 
     def test_index_out_of_range(self):
         """Out-of-range index → explicit IndexError."""
         with pytest.raises(IndexError, match="out of range"):
-            load_sample("orthostatic", 1)
+            load_sample("orthostatic", 10)
 
     def test_raw_data_keeps_artefacts(self):
         """Samples are raw: the 1 718 ms artefact of 2026-04-24 is still there."""
@@ -95,7 +103,29 @@ class TestSamplesRunThroughProtocols:
         features = resting_hrv(load_sample("resting", 0), auto_clean=True)
         assert 10.0 < features.rmssd < 200.0
 
-    def test_orthostatic_protocol(self):
-        """orthostatic_hrv detects the phases of the orthostatic sample."""
-        result = orthostatic_hrv(load_sample("orthostatic"), auto_clean=True)
+    @pytest.mark.parametrize("index", range(10))
+    def test_orthostatic_protocol(self, index):
+        """orthostatic_hrv detects the phases of every orthostatic sample."""
+        result = orthostatic_hrv(load_sample("orthostatic", index), auto_clean=True)
         assert isinstance(result, OrthostaticResult)
+        assert result.hr_response > 0
+
+    def test_orthostatic_samples_are_recognised(self):
+        """inspect_recording suggests the orthostatic type for each file."""
+        root = files("cardiolab.datasets")
+        for sample in list_samples("orthostatic"):
+            with as_file(root.joinpath(sample["file"])) as path:
+                recording = inspect_recording(str(path)).recordings[0]
+            assert recording.suggested_type == "orthostatic", sample["file"]
+
+    def test_orthostatic_series_gives_a_readiness_score(self):
+        """July series: neutral score for six days, personal from the seventh."""
+        history, scores = [], []
+        for index in range(1, 10):
+            rr = load_sample("orthostatic", index)
+            supine = orthostatic_hrv(rr, auto_clean=True).phases.supine.features
+            supine.date = rr.metadata["date"]
+            scores.append(orthostatic_readiness_score(supine, Baseline(history)))
+            history.append(supine)
+        assert scores[:6] == [50.0] * 6
+        assert all(score != 50.0 for score in scores[6:])
