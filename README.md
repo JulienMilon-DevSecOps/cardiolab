@@ -297,7 +297,7 @@ A chest strap gives the most accurate intervals. Recording guides per sensor:
   plots, training load, database, reprocessing.
 * **[`notebooks/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/notebooks)**
   — 10 thematic Jupyter notebooks (signal, protocols, analytics, training load, sensors).
-* **Sample data** — 7 real Polar H10 recordings (6 resting, 1 orthostatic) in
+* **Sample data** — 16 real Polar H10 recordings (6 resting, 10 orthostatic) in
   `cardiolab.datasets`: `list_samples()`, `load_sample()`. Data licence CC BY 4.0, see
   [`datasets/README.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/datasets/README.md).
 
