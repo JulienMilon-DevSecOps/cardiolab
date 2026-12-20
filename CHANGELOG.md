@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Documentation: `hf_hr_pct_change` is positive when HF/HR drops, as computed.
 * **To do**: `reprocess_sessions(repo, user_id, protocol="orthostatic", dry_run=False)`.
 
+### Added — update the readiness of orthostatic tests (#77)
+
+* `HRVRepository.update_orthostatic_readiness(user_id, scores)` replaces only the
+  `readiness_score` of stored tests, in one statement: after a test is added in the past,
+  the following scores change without analysing the recordings again.
+
 ## [0.12.1] - 2026-12-20
 
 ### Changed — bounded memory for long recordings (#74)
