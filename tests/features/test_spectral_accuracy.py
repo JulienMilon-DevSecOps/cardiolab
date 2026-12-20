@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import tracemalloc
+
 import numpy as np
 import pytest
+from scipy.signal import lombscargle
 
-from cardiolab.datasets import load_sample
+from cardiolab.datasets import list_samples, load_sample
 from cardiolab.features.frequency_domain import (
+    _LOMB_BLOCK,
+    _LOMB_FMAX,
     VLF_MIN_DURATION_SEC,
     _ar_psd,
     _interpolate,
@@ -213,3 +218,64 @@ class TestRealSamples:
         assert result["LF"] > 0
         assert result["HF"] > 0
         assert 0.2 < result["LF_HF"] < 10
+
+
+# ======================
+# Lomb-Scargle by blocks of frequencies (v0.12.1)
+# ======================
+
+
+def _reference_lomb_psd(rr: RRSeries) -> np.ndarray:
+    """PSD with every frequency in one call, as up to v0.12.0 (reference oracle)."""
+    t = rr.beat_times()
+    x = np.asarray(rr.intervals, dtype=float)
+    duration = float(t[-1] - t[0])
+    x = x - np.polyval(np.polyfit(t, x, 1), t)
+    df = 1.0 / (4.0 * duration)
+    freqs = np.arange(df, _LOMB_FMAX + df / 2, df)
+    return 2.0 * duration * lombscargle(t, x, 2.0 * np.pi * freqs) / len(x)
+
+
+def _regular(n_freqs: int) -> RRSeries:
+    """RR series whose Lomb-Scargle grid has exactly ``n_freqs`` frequencies."""
+    # n_freqs = 2 x duration (4x oversampling up to 0.5 Hz); 0.5 s per beat
+    x = 500 + 20 * np.sin(np.arange(n_freqs + 1) / 3.0)
+    x[1:] *= n_freqs * 500 / x[1:].sum()
+    return RRSeries(x)
+
+
+@pytest.mark.unit
+class TestLombBlocks:
+    """Splitting the frequencies changes the memory used, not the values."""
+
+    @pytest.mark.parametrize(
+        "n_freqs",
+        [_LOMB_BLOCK - 1, _LOMB_BLOCK, _LOMB_BLOCK + 1, 2 * _LOMB_BLOCK, 600],
+    )
+    def test_same_as_one_call_around_the_block_size(self, n_freqs):
+        """Fewer, as many, and more frequencies than a block."""
+        rr = _regular(n_freqs)
+        freqs, psd = _lomb_psd(rr)
+        assert len(freqs) == n_freqs
+        np.testing.assert_allclose(psd, _reference_lomb_psd(rr), rtol=1e-12)
+
+    @pytest.mark.parametrize("sample", list_samples(), ids=lambda s: s["id"])
+    def test_same_as_one_call_on_samples(self, sample):
+        """Real recordings: same spectrum."""
+        index = [s["id"] for s in list_samples(sample["protocol"])].index(sample["id"])
+        rr = load_sample(sample["protocol"], index)
+        np.testing.assert_allclose(
+            _lomb_psd(rr)[1], _reference_lomb_psd(rr), rtol=1e-12
+        )
+
+    def test_memory_is_bounded(self):
+        """4 000 beats: under 100 MB (1.4 GB in one call)."""
+        rng = np.random.default_rng(0)
+        rr = RRSeries(rng.normal(900, 40, 4000))
+        tracemalloc.start()
+        try:
+            _lomb_psd(rr)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 100e6

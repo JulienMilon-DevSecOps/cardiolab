@@ -40,6 +40,7 @@ VLF_MIN_DURATION_SEC = 300.0
 """Below this recording length, VLF power is flagged as unreliable."""
 
 _LOMB_FMAX = 0.5
+_LOMB_BLOCK = 64  # frequencies per call: bounds the memory of lombscargle
 """Upper frequency of the Lomb-Scargle grid (Hz) — covers the HF band."""
 
 _AR_NFFT = 4096
@@ -332,6 +333,11 @@ def _lomb_psd(rr, fmax: float = _LOMB_FMAX) -> tuple[np.ndarray, np.ndarray]:
     ``N`` beats), so that integrating the PSD gives back the variance of the
     series (Parseval). The frequency grid is 4× oversampled (``1 / 4T``).
 
+    ``lombscargle`` builds arrays of frequencies × beats, and the number of
+    frequencies grows with the duration: frequencies, independent of each
+    other, are computed in blocks so that memory grows with the number of
+    beats instead of its square.
+
     Args:
         rr: An ``RRSeries`` instance.
         fmax: Highest frequency of the grid (Hz). Defaults to 0.5 Hz.
@@ -349,7 +355,14 @@ def _lomb_psd(rr, fmax: float = _LOMB_FMAX) -> tuple[np.ndarray, np.ndarray]:
     x = x - np.polyval(np.polyfit(t, x, 1), t)
     df = 1.0 / (4.0 * duration)
     freqs = np.arange(df, fmax + df / 2, df)
-    power = lombscargle(t, x, 2.0 * np.pi * freqs)  # unnormalised
+    omega = 2.0 * np.pi * freqs
+    power = np.concatenate(  # unnormalised
+        [
+            # scipy returns a scalar for a single frequency
+            np.atleast_1d(lombscargle(t, x, omega[i : i + _LOMB_BLOCK]))
+            for i in range(0, len(omega), _LOMB_BLOCK)
+        ]
+    )
     psd = 2.0 * duration * power / len(x)
     return freqs, psd
 

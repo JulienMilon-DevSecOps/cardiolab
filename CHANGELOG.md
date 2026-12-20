@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — bounded memory for long recordings (#74)
+
+* Lomb-Scargle spectrum (default method): frequencies computed in blocks of 64. The memory
+  now grows with the number of beats, not its square: 1,455 MB → 15 MB for 4,000 beats, in
+  half the time. Same values (relative difference ≤ 1e-12).
+* Artefact detection: rolling quartile deviation vectorised, 0.81 s → 0.04 s for 10,000
+  beats. Identical values.
+* No reprocessing needed.
+
 ### Added — orthostatic sample recordings (#75)
 
 * `cardiolab.datasets`: nine more orthostatic recordings of the author, from 2026-07-13 to
