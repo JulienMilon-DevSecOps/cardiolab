@@ -456,8 +456,10 @@ def orthostatic_score(hr_response: float, hf_response_pct: float = 0.0) -> float
       bpm; below 5 bpm indicates an impaired sympathetic response, above 30
       bpm meets the POTS (Postural Orthostatic Tachycardia Syndrome) criterion.
     * **HF vagal-withdrawal component (20 %)** — relative drop in HF spectral
-      power on standing.  A drop of −30 % to −60 % reflects normal vagal
-      withdrawal; outside this range the component score is reduced.
+      power on standing.  A drop of 30 % or more reflects normal vagal
+      withdrawal (full component score); a smaller drop reduces it. There is
+      no upper limit (changed in 0.13.0): no source supports the former one
+      of 60 %, and the ten sample recordings drop by 92 to 99 %.
 
     ΔHR calibration:
 
@@ -473,10 +475,9 @@ def orthostatic_score(hr_response: float, hf_response_pct: float = 0.0) -> float
 
     | hf_response_pct | Category                  | HF sub-score |
     | --------------- | ------------------------- | ------------ |
-    | −60 % to −30 %  | Normal vagal withdrawal   | 1.0          |
+    | ≤ −30 %         | Normal vagal withdrawal   | 1.0          |
     | 0 % to −30 %    | Insufficient withdrawal   | 0 – 1.0      |
     | > 0 %           | Paradoxical (HF increase) | 0.0          |
-    | < −60 %         | Excessive withdrawal      | 0 – 1.0      |
 
     References:
         Brignole, M., et al. (2018). 2018 ESC Guidelines for the diagnosis
@@ -529,13 +530,9 @@ def orthostatic_score(hr_response: float, hf_response_pct: float = 0.0) -> float
 
     # ── HF vagal-withdrawal component ────────────────────────────────────────
     # hf_response_pct is negative when HF power drops (normal direction).
-    if hf_response_pct < -60.0:
-        # Excessive withdrawal: linear from 1.0 at −60 % to 0 at −100 %
-        excess = (-hf_response_pct - 60.0) / 40.0
-        hf_sub: float = max(0.0, 1.0 - excess)
-    elif hf_response_pct <= -30.0:
-        # Normal range (−30 % to −60 %): full sub-score
-        hf_sub = 1.0
+    if hf_response_pct <= -30.0:
+        # Normal withdrawal, however large: full sub-score
+        hf_sub: float = 1.0
     elif hf_response_pct < 0.0:
         # Insufficient withdrawal: linear from 0 to 1.0
         hf_sub = -hf_response_pct / 30.0
