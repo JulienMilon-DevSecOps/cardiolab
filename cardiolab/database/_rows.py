@@ -61,7 +61,7 @@ class OrthostaticRecord:
         lf_hf_ratio_change: Standing LF/HF divided by supine LF/HF.
         hf_response_pct: Relative HF power change supine → standing (%).
         hf_hr_pct_change: Relative change in the HF/FC ratio supine → standing (%).
-            Formula: (HF/FC_standing − HF/FC_supine) / HF/FC_supine × 100.
+            Formula: (HF/FC_supine − HF/FC_standing) / HF/FC_supine × 100.
         interpretation: Clinical classification of the orthostatic response.
         score: Composite autonomic score [0–100] computed by
             :func:`cardiolab.analytics.scoring.orthostatic_score`. Defaults to

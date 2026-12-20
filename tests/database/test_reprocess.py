@@ -12,7 +12,11 @@ import numpy as np
 import pytest
 
 from cardiolab.analytics.baseline import Baseline
-from cardiolab.analytics.scoring import readiness_score_multi, session_score
+from cardiolab.analytics.scoring import (
+    orthostatic_readiness_score,
+    readiness_score_multi,
+    session_score,
+)
 from cardiolab.database.reprocess import (
     ReprocessReport,
     SessionChange,
@@ -243,6 +247,22 @@ class TestReprocess:
         assert change.changed_fields == ["supine_sampen"]
         assert repo.writes == [("orthostatic", "2099-11-01")]
 
+    def test_orthostatic_sign_before_0_13_is_corrected(self):
+        """A test stored with the former HF sign gets the right values and score."""
+        repo = FakeRepo()
+        rr = load_sample("orthostatic", 0)
+        repo.add_raw("orthostatic", "2099-11-01", rr)
+        old = analyse_session("orthostatic", rr)
+        old.date, old.readiness_score = "2099-11-01", 50.0
+        old.hf_response_pct = -old.hf_response_pct
+        old.score = session_score("orthostatic", old)
+        repo.results["orthostatic"] = {"2099-11-01": old}
+        report = reprocess_sessions(repo, "u", protocol="orthostatic", dry_run=False)
+        assert report.sessions[0].changed_fields == ["hf_response_pct", "score"]
+        new = repo.results["orthostatic"]["2099-11-01"]
+        assert new.hf_response_pct < 0
+        assert new.score == pytest.approx(old.score + 20.0)
+
     def test_vo2max_keeps_stored_hr_max(self):
         """VO2max: the hr_max of the stored estimation is reused."""
         repo = FakeRepo()
@@ -393,6 +413,42 @@ class TestReprocessIntegration:
             again = reprocess_sessions(repo, self._USER, dry_run=False)
         assert again.count("unchanged") == 4
         assert again.written == 0
+
+    def test_readiness_update_equals_reprocessing(self):
+        """A test inserted in the past: same scores as a full reprocessing, nothing else."""
+        other = self._USER + "-other"
+        days = [f"2099-12-{i + 1:02d}" for i in range(10)]
+        with self._repo() as repo:
+            for i, day in enumerate(days):
+                rr = load_sample("orthostatic", i)
+                result = analyse_session("orthostatic", rr)
+                result.score = session_score("orthostatic", result)
+                result.readiness_score = 12.0  # outdated
+                for user in (self._USER, other):
+                    repo.save_raw_session(rr, user, day, "orthostatic")
+                    repo.save_orthostatic(result, user, day)
+        with self._repo() as repo:
+            before = [r.to_flat_dict() for r in repo.load_orthostatic(self._USER)]
+            untouched = [r.to_flat_dict() for r in repo.load_orthostatic(other)]
+            history, scores = [], {"2099-12-31": 50.0}  # a day without a test
+            for record in repo.load_orthostatic(self._USER):
+                scores[record.date] = orthostatic_readiness_score(
+                    record.supine, Baseline.from_features(history)
+                )
+                history.append(record.supine)
+            assert repo.update_orthostatic_readiness(self._USER, scores) == 10
+        with self._repo() as repo:
+            after = [r.to_flat_dict() for r in repo.load_orthostatic(self._USER)]
+            assert [r.pop("readiness_score") for r in before] == [12.0] * 10
+            assert len({r.pop("readiness_score") for r in after}) > 1
+            np.testing.assert_equal(after, before)
+            np.testing.assert_equal(
+                [r.to_flat_dict() for r in repo.load_orthostatic(other)], untouched
+            )
+            report = reprocess_sessions(
+                repo, self._USER, protocol="orthostatic", since=days[0]
+            )
+            assert {c.status for c in report.sessions} == {"unchanged"}
 
 
 @pytest.mark.unit

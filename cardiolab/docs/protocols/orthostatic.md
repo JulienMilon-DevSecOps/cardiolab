@@ -170,7 +170,7 @@ HF%, LF_nu, HF_nu, HF/FC, duration, score).
 | `hr_response` | HR standing − HR supine (bpm) | Magnitude of sympathetic activation |
 | `lf_hf_ratio_change` | LF/HF standing ÷ LF/HF supine | Ratio > 1 → sympathetic shift on standing |
 | `hf_response_pct` | (HF standing − HF supine) / HF supine × 100 | Relative vagal withdrawal (%) |
-| `hf_hr_pct_change` | (HF/FC standing − HF/FC supine) / HF/FC supine × 100 | HR-normalised vagal withdrawal (%) |
+| `hf_hr_pct_change` | (HF/FC supine − HF/FC standing) / HF/FC supine × 100 | HR-normalised vagal withdrawal (%), **positive** when HF/FC drops |
 
 ### Two scores per session
 
@@ -215,9 +215,13 @@ the sympathetic system takes over.
 
 | HF change | Interpretation |
 |-----------|----------------|
-| −30 % to −50 % | Normal vagal withdrawal on standing |
+| ≤ −30 % | Normal vagal withdrawal on standing |
 | > −30 % (small drop) | Possible parasympathetic dominance or incomplete orthostatic response |
-| < −60 % | Excessive vagal withdrawal — strong sympathetic activation |
+
+Changed in v0.13.0: the sign follows the formula above (a drop was stored as a positive
+value), and a drop beyond 60 % is no longer called excessive — no source supports that
+limit, and the ten sample recordings, from one athlete, drop by 92 to 99 %. Reprocess earlier sessions with
+`reprocess_sessions()`.
 
 ### HF/FC change (`hf_hr_pct_change`)
 
@@ -226,9 +230,9 @@ baseline HR differences between individuals or between sessions.
 
 | HF/FC change | Interpretation |
 |--------------|----------------|
-| −30 % to −80 % | Normal range |
-| > −80 % | Strong sympathetic activation — monitor recovery state |
-| Positive or near zero | Weak orthostatic response |
+| > 40 % | Normal vagal withdrawal on standing |
+| 20 % to 40 % | Moderate response |
+| < 20 %, or negative | Weak orthostatic response |
 
 ### LF/HF ratio change (`lf_hf_ratio_change`)
 
@@ -245,7 +249,6 @@ baseline HR differences between individuals or between sessions.
 | `normal` | HR rise 5–30 bpm | Normal response |
 | `elevated_response` | HR rise > 30 bpm | Possible POTS — monitor, consider medical review |
 | `impaired_response` | HR rise < 5 bpm | Possible autonomic dysfunction — consider medical review |
-| `excessive_vagal_withdrawal` | HF drop > 60 % | Strong sympathetic dominance — check recovery and training load |
 
 ---
 

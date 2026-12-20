@@ -884,7 +884,7 @@ class TestOrthostaticScore:
         assert 0.0 <= s <= 100.0
 
     def test_normal_hf_withdrawal_boosts_score(self):
-        """Normal HF withdrawal (−30 to −60 %) gives higher score than paradoxical increase."""
+        """Normal HF withdrawal (−30 % or more) gives higher score than paradoxical increase."""
         s_normal = orthostatic_score(15.0, -45.0)
         s_paradox = orthostatic_score(15.0, 10.0)
         assert s_normal > s_paradox
@@ -986,7 +986,7 @@ class TestOrthostaticScoreZoneBoundaries:
 
     Verifies that the piece-wise HR function produces a continuous, monotone
     transition at each documented threshold (10 / 25 / 30 bpm) and that the
-    HF sub-score transitions are correct at 0 / −30 / −60 %.
+    HF sub-score transitions are correct at 0 / −30 %.
     """
 
     def test_hr_at_lower_normal_boundary(self):
@@ -1038,11 +1038,10 @@ class TestOrthostaticScoreZoneBoundaries:
         s_insufficient = orthostatic_score(17.5, -15.0)
         assert s_normal > s_insufficient
 
-    def test_hf_at_minus_60_boundary(self):
-        """HF = −60 % (upper edge of normal withdrawal) still gives full sub-score."""
-        s_at_boundary = orthostatic_score(17.5, -60.0)
-        s_excessive = orthostatic_score(17.5, -80.0)
-        assert s_at_boundary > s_excessive
+    @pytest.mark.parametrize("hf", [-45.0, -60.0, -80.0, -100.0])
+    def test_large_hf_drop_is_not_penalised(self, hf):
+        """Any drop beyond −30 % gives the full HF sub-score: no upper limit."""
+        assert orthostatic_score(17.5, hf) == orthostatic_score(17.5, -30.0)
 
 
 class TestDriftScoreZoneBoundaries:

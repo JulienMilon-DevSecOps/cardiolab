@@ -31,9 +31,6 @@ _HR_POTS_THRESHOLD_BPM = 30
 _HR_IMPAIRED_THRESHOLD_BPM = 5
 """HR rise (bpm) below which the response is classified as impaired autonomic response."""
 
-_HF_WITHDRAWAL_THRESHOLD_PCT = -60
-"""HF power drop (%) beyond which excessive vagal withdrawal is declared."""
-
 
 @dataclass
 class PhaseSegment:
@@ -143,7 +140,10 @@ class OrthostaticResult:
         lf_hf_ratio_change: Ratio of standing LF/HF to supine LF/HF.
             Values above 1 reflect sympathetic activation on standing.
         hf_response_pct: Relative HF power change from supine to standing (%).
-            Normal: −30 % to −50 % (vagal withdrawal on standing).
+            Formula: (HF_standing − HF_supine) / HF_supine × 100.
+            **Negative** when HF power drops on standing (the usual case).
+            A drop of 30 % or more is the normal vagal withdrawal
+            (92 to 99 % in the ten sample recordings, all from one athlete).
         hf_hr_pct_change: Relative change in the HF/FC ratio from supine to
             standing, expressed as a percentage.
             Formula: (HF/FC_supine − HF/FC_standing) / HF/FC_supine × 100.
@@ -392,7 +392,7 @@ def orthostatic_hrv(
     )
 
     hf_response_pct = (
-        (supine_f.hf - standing_f.hf) / supine_f.hf * 100.0
+        (standing_f.hf - supine_f.hf) / supine_f.hf * 100.0
         if supine_f.hf > 0
         else float("nan")
     )
@@ -415,7 +415,7 @@ def orthostatic_hrv(
 
     delta_rmssd = supine_f.rmssd - standing_f.rmssd
 
-    interpretation = _interpret_response(hr_response, hf_response_pct)
+    interpretation = _interpret_response(hr_response)
 
     return OrthostaticResult(
         phases=phases,
@@ -741,28 +741,27 @@ def _extract_segment(
 # ======================
 
 
-def _interpret_response(hr_response: float, hf_response_pct: float) -> str:
+def _interpret_response(hr_response: float) -> str:
     """Classify the orthostatic HR response.
 
     Reference ranges:
-        * Normal: 10–25 bpm HR rise, HF drop −30 % to −50 %.
+        * Normal: 5–30 bpm HR rise.
         * Elevated response (possible POTS): HR rise > 30 bpm.
         * Impaired response (possible autonomic dysfunction): HR rise < 5 bpm.
-        * Excessive vagal withdrawal: HF drop > 60 %.
+
+    The HF drop has no upper limit: see :func:`~cardiolab.analytics.scoring.orthostatic_score`.
 
     Args:
         hr_response: HR increase from supine to standing (bpm).
-        hf_response_pct: Relative HF power change from supine to standing (%).
 
     Returns:
-        One of ``"normal"``, ``"elevated_response"``, ``"impaired_response"``,
-        or ``"excessive_vagal_withdrawal"``.
+        One of ``"normal"``, ``"elevated_response"`` or ``"impaired_response"``.
+        Sessions stored before 0.13.0 may hold ``"excessive_vagal_withdrawal"``
+        until they are reprocessed.
 
     """
     if hr_response > _HR_POTS_THRESHOLD_BPM:
         return "elevated_response"
     if hr_response < _HR_IMPAIRED_THRESHOLD_BPM:
         return "impaired_response"
-    if not np.isnan(hf_response_pct) and hf_response_pct < _HF_WITHDRAWAL_THRESHOLD_PCT:
-        return "excessive_vagal_withdrawal"
     return "normal"

@@ -161,7 +161,7 @@ result.hr_response        # 25.1 bpm — heart rate rise once stabilised standin
 result.interpretation     # 'normal' (5–30 bpm)
 result.phases.supine.features.rmssd     # 96 ms lying…
 result.phases.standing.features.rmssd   # …14 ms standing: normal vagal withdrawal
-orthostatic_score(result.hr_response, result.hf_response_pct)   # 51 / 100
+orthostatic_score(result.hr_response, result.hf_response_pct)   # 71 / 100
 ```
 
 The other protocols follow the same pattern: one function, one result dataclass with

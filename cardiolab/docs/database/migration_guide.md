@@ -188,6 +188,22 @@ with HRVRepository.from_env() as repo:
   `user_id`.
 
 
+## Updating the readiness of orthostatic tests
+
+`HRVRepository.update_orthostatic_readiness(user_id, scores)` (v0.13.0) replaces only the
+`readiness_score` of stored tests. Use it after adding, replacing or deleting a test: the
+following ones are compared with it, but their other values do not change.
+
+```python
+with HRVRepository.from_env() as repo:
+    repo.update_orthostatic_readiness(user_id, {"2026-12-18": 61.5})   # 1 test updated
+```
+
+Same transaction as the caller; a day without a test is ignored; a score outside 0–100
+raises `ValueError` and nothing is written. The result is the one of
+`reprocess_sessions(…, protocol="orthostatic")`, without analysing the recordings again.
+
+
 ## Deleting one measurement
 
 `HRVRepository.delete_measurement(user_id, protocol, date)` (v0.12.0) deletes a single

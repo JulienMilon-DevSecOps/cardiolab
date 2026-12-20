@@ -2681,6 +2681,57 @@ class TestDeleteUserDataIntegration:
             conn.close()
 
 
+class TestUpdateOrthostaticReadinessUnit:
+    """``update_orthostatic_readiness`` — arguments and statement (no database)."""
+
+    def test_single_statement(self):
+        """One UPDATE of one column; days as strings, dates or datetimes."""
+        from datetime import date, datetime
+
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _erasure_cursor(repo, rowcount=3)
+        scores = {
+            "2026-12-17T07:00": np.float64(60.0),
+            date(2026, 12, 18): 0,
+            datetime(2026, 12, 19, 7, 30): 100.0,
+        }
+        assert repo.update_orthostatic_readiness("u1", scores) == 3
+        cur.execute.assert_called_once()
+        query, params = cur.execute.call_args.args
+        assert "SET readiness_score = s.score" in repr(query)
+        days = [date(2026, 12, d) for d in (17, 18, 19)]
+        assert params == (days, [60.0, 0.0, 100.0], "u1")
+
+    def test_nothing_to_update(self):
+        """No score: 0, without a statement."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _erasure_cursor(repo)
+        assert repo.update_orthostatic_readiness("u1", {}) == 0
+        cur.execute.assert_not_called()
+
+    @pytest.mark.parametrize("score", [-0.1, 100.1, float("nan"), float("inf")])
+    def test_invalid_score(self, score):
+        """A score outside 0–100 is refused, valid ones included."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _erasure_cursor(repo)
+        with pytest.raises(ValueError, match="Readiness score"):
+            repo.update_orthostatic_readiness(
+                "u1", {"2026-12-17": 50.0, "2026-12-18": score}
+            )
+        cur.execute.assert_not_called()
+
+    def test_invalid_day(self):
+        """A day that is not a date is refused."""
+        repo = HRVRepository("h", "db", "u", "p")
+        with pytest.raises(ValueError, match="isoformat"):
+            repo.update_orthostatic_readiness("u1", {"yesterday": 50.0})
+
+    def test_outside_with_block(self):
+        """RuntimeError without a connection, even with nothing to update."""
+        with pytest.raises(RuntimeError):
+            HRVRepository("h", "db", "u", "p").update_orthostatic_readiness("u1", {})
+
+
 class TestDeleteMeasurementUnit:
     """``delete_measurement`` — arguments, statements, transaction (mocked connection)."""
 
