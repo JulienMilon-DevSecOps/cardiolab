@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import math
+from collections.abc import Mapping
 from datetime import date as _date
 
 from psycopg2 import sql
@@ -261,6 +263,62 @@ class _ProtocolsMixin:
 
         """
         return self._select_one(_ORTHOSTATIC, user_id, date)
+
+    def update_orthostatic_readiness(
+        self, user_id: str, scores: Mapping[str | _date, float]
+    ) -> int:
+        """Replace only the score de forme of stored orthostatic tests.
+
+        Adding, replacing or deleting a test changes the ``readiness_score`` of
+        the following ones, not their other values: this method stores the new
+        scores without analysing the raw intervals again. One statement, inside
+        the caller's transaction.
+
+        Added in 0.13.0.
+
+        Args:
+            user_id: Owner of the tests.
+            scores: New score (0–100) per day — ISO string (only ``[:10]`` is
+                used) or :class:`datetime.date`. A day without a test is
+                ignored.
+
+        Returns:
+            Number of tests updated.
+
+        Raises:
+            ValueError: Invalid day, or score outside 0–100 (nothing is written).
+            RuntimeError: If called outside a ``with`` block.
+            psycopg2.Error: If the update fails.
+
+        Example::
+
+            history = []
+            scores = {}
+            for test in repo.load_orthostatic(user_id):
+                scores[test.date] = orthostatic_readiness_score(
+                    test.supine, Baseline.from_features(history)
+                )
+                history.append(test.supine)
+            repo.update_orthostatic_readiness(user_id, scores)
+
+        """
+        by_day: dict[_date, float] = {}
+        for day, score in scores.items():
+            value = float(score)
+            if not math.isfinite(value) or not 0.0 <= value <= 100.0:
+                raise ValueError(f"Readiness score must be in [0, 100], got {value}")
+            by_day[_date.fromisoformat(str(day)[:10])] = value
+        conn = self._conn_or_raise()
+        if not by_day:
+            return 0
+        query = sql.SQL(
+            "UPDATE {table} AS t SET readiness_score = s.score\n"
+            "FROM unnest(%s::date[], %s::float8[]) AS s(day, score)\n"
+            "WHERE t.user_id = %s AND t.date::date = s.day;"
+        ).format(table=sql.Identifier(self.ortho_table_name))
+        with conn.cursor() as cur:
+            cur.execute(query, (list(by_day), list(by_day.values()), user_id))
+            return cur.rowcount
 
     # ── Cardiac coherence ─────────────────────────────────────────────────
 
