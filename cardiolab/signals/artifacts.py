@@ -36,6 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import median_filter
 
@@ -131,12 +132,21 @@ class ArtifactReport:
 
 
 def _rolling_quartile_deviation(values: np.ndarray, window: int) -> np.ndarray:
-    """Quartile deviation ``(Q3 − Q1) / 2`` of ``|values|`` over a centred window."""
+    """Quartile deviation ``(Q3 − Q1) / 2`` of ``|values|`` over a centred window.
+
+    The window is truncated at both ends of the series.
+    """
     abs_values = np.abs(values)
     half = window // 2
+    width = 2 * half + 1
     n = len(abs_values)
     qd = np.empty(n)
-    for i in range(n):
+    edges = range(n)
+    if n >= width:
+        q1, q3 = np.percentile(sliding_window_view(abs_values, width), [25, 75], axis=1)
+        qd[half : n - half] = (q3 - q1) / 2.0
+        edges = [*range(half), *range(n - half, n)]
+    for i in edges:
         chunk = abs_values[max(0, i - half) : i + half + 1]
         q1, q3 = np.percentile(chunk, [25, 75])
         qd[i] = (q3 - q1) / 2.0

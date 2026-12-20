@@ -38,6 +38,7 @@ starts once the previous one is tagged. Each item maps to one GitLab issue
 | [v0.10.0](#v0100--hrmax-field-test-p3) | P3 | HRmax field test, observed HRmax — **ready 2026-11-13** (checked on synthetic sessions; observed HRmax tried on the author's files; no real field test yet) | V009 | No (new protocol; HRmax-based values change only if the athlete adopts the measured HRmax) |
 | [v0.11.0](#v0110--code-maintenance-p2) | P2 | Code maintenance: shared helpers, single schema (migrations only), repository split — **ready 2026-12-01** (no public API change) | — | No |
 | [v0.12.0](#v0120--needs-of-the-api-p1) | P1 | Needs of cardioanalysis-api: delete one measurement, recognise a file and suggest its type, chart data without matplotlib — **ready 2026-12-17** (type suggestion checked on the sample recordings; no real FIT, coherence or Ewing file tried) | — | No |
+| v0.12.1 | P2 | Bounded memory of the Lomb-Scargle spectrum and faster artefact detection (#74); nine more orthostatic sample recordings, a series over two weeks (#75) — **ready 2026-12-20** | — | No |
 
 ---
 

@@ -69,7 +69,7 @@ def load_sample(protocol: str = "resting", index: int = 0) -> RRSeries:
 
     Args:
         protocol: ``"resting"`` (6 recordings, ~5-11 min supine) or
-            ``"orthostatic"`` (1 recording, supine → standing, ~10 min).
+            ``"orthostatic"`` (10 recordings, supine → standing, ~10 min).
         index: Position of the recording in ``list_samples(protocol)``
             (chronological order). Negative indices count from the end.
 

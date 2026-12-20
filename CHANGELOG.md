@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.1] - 2026-12-20
+
+### Changed — bounded memory for long recordings (#74)
+
+* Lomb-Scargle spectrum (default method): frequencies computed in blocks of 64. The memory
+  now grows with the number of beats, not its square: 1,455 MB → 15 MB for 4,000 beats, in
+  half the time. Same values (relative difference ≤ 1e-12).
+* Artefact detection: rolling quartile deviation vectorised, 0.81 s → 0.04 s for 10,000
+  beats. Identical values.
+* No reprocessing needed.
+
+### Added — orthostatic sample recordings (#75)
+
+* `cardiolab.datasets`: nine more orthostatic recordings of the author, from 2026-07-13 to
+  2026-07-28 (Polar H10, raw files, CC BY 4.0). There are now 6 resting and 10 orthostatic
+  samples. `load_sample("orthostatic", 0)` is still the recording of 2026-05-17;
+  `load_sample("orthostatic", -1)` is now that of 2026-07-28.
+
 ## [0.12.0] - 2026-12-17
 
 ### Added — spectrum and Poincaré data without matplotlib (#73)
