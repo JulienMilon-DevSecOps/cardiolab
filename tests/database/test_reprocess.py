@@ -12,7 +12,11 @@ import numpy as np
 import pytest
 
 from cardiolab.analytics.baseline import Baseline
-from cardiolab.analytics.scoring import readiness_score_multi, session_score
+from cardiolab.analytics.scoring import (
+    orthostatic_readiness_score,
+    readiness_score_multi,
+    session_score,
+)
 from cardiolab.database.reprocess import (
     ReprocessReport,
     SessionChange,
@@ -409,6 +413,42 @@ class TestReprocessIntegration:
             again = reprocess_sessions(repo, self._USER, dry_run=False)
         assert again.count("unchanged") == 4
         assert again.written == 0
+
+    def test_readiness_update_equals_reprocessing(self):
+        """A test inserted in the past: same scores as a full reprocessing, nothing else."""
+        other = self._USER + "-other"
+        days = [f"2099-12-{i + 1:02d}" for i in range(10)]
+        with self._repo() as repo:
+            for i, day in enumerate(days):
+                rr = load_sample("orthostatic", i)
+                result = analyse_session("orthostatic", rr)
+                result.score = session_score("orthostatic", result)
+                result.readiness_score = 12.0  # outdated
+                for user in (self._USER, other):
+                    repo.save_raw_session(rr, user, day, "orthostatic")
+                    repo.save_orthostatic(result, user, day)
+        with self._repo() as repo:
+            before = [r.to_flat_dict() for r in repo.load_orthostatic(self._USER)]
+            untouched = [r.to_flat_dict() for r in repo.load_orthostatic(other)]
+            history, scores = [], {"2099-12-31": 50.0}  # a day without a test
+            for record in repo.load_orthostatic(self._USER):
+                scores[record.date] = orthostatic_readiness_score(
+                    record.supine, Baseline.from_features(history)
+                )
+                history.append(record.supine)
+            assert repo.update_orthostatic_readiness(self._USER, scores) == 10
+        with self._repo() as repo:
+            after = [r.to_flat_dict() for r in repo.load_orthostatic(self._USER)]
+            assert [r.pop("readiness_score") for r in before] == [12.0] * 10
+            assert len({r.pop("readiness_score") for r in after}) > 1
+            np.testing.assert_equal(after, before)
+            np.testing.assert_equal(
+                [r.to_flat_dict() for r in repo.load_orthostatic(other)], untouched
+            )
+            report = reprocess_sessions(
+                repo, self._USER, protocol="orthostatic", since=days[0]
+            )
+            assert {c.status for c in report.sessions} == {"unchanged"}
 
 
 @pytest.mark.unit
