@@ -9,8 +9,10 @@ import pytest
 
 from cardiolab.datasets import load_sample
 from cardiolab.signals.artifacts import (
+    _WINDOW,
     MIN_BEATS,
     ArtifactReport,
+    _rolling_quartile_deviation,
     correct_artifacts,
     detect_artifacts,
 )
@@ -303,3 +305,42 @@ class TestRRSeriesMethod:
         assert len(corrected) == len(rr) + 1
         assert corrected.intervals.max() < 1500
         assert _rmssd(corrected.intervals) < 0.6 * _rmssd(rr.intervals)
+
+
+# ======================
+# Vectorised quartile deviation (v0.12.1)
+# ======================
+
+
+def _reference_quartile_deviation(values: np.ndarray, window: int) -> np.ndarray:
+    """One percentile call per beat, as up to v0.12.0 (reference oracle)."""
+    abs_values = np.abs(values)
+    half = window // 2
+    qd = np.empty(len(abs_values))
+    for i in range(len(abs_values)):
+        chunk = abs_values[max(0, i - half) : i + half + 1]
+        q1, q3 = np.percentile(chunk, [25, 75])
+        qd[i] = (q3 - q1) / 2.0
+    return qd
+
+
+@pytest.mark.unit
+class TestRollingQuartileDeviation:
+    """The vectorised window gives exactly the values of the loop."""
+
+    @pytest.mark.parametrize("n", [1, 15, 90, 91, 92, 600, 10_000])
+    def test_same_as_the_loop(self, n):
+        """Series shorter than, as long as, and longer than the window."""
+        values = np.random.default_rng(n).normal(0, 30, n)
+        np.testing.assert_array_equal(
+            _rolling_quartile_deviation(values, _WINDOW),
+            _reference_quartile_deviation(values, _WINDOW),
+        )
+
+    def test_constant_series(self):
+        """No dispersion → 0 everywhere."""
+        assert not _rolling_quartile_deviation(np.full(200, 800.0), _WINDOW).any()
+
+    def test_empty_series(self):
+        """No value → empty result."""
+        assert _rolling_quartile_deviation(np.array([]), _WINDOW).size == 0
