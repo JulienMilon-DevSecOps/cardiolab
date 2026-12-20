@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from cardiolab.analytics.scoring import orthostatic_score, session_score
 from cardiolab.protocols.orthostatic import (
     OrthostaticPhases,
     OrthostaticResult,
@@ -423,6 +424,21 @@ class TestOrthostaticHRV:
         result = orthostatic_hrv(orthostatic_rr, min_phase_duration=60.0)
         assert isinstance(result.hf_response_pct, float)
 
+    def test_hf_drop_is_negative_and_raises_the_score(self, orthostatic_rr):
+        """A drop of HF power is negative, the sign ``orthostatic_score`` expects."""
+        result = orthostatic_hrv(orthostatic_rr, min_phase_duration=60.0)
+        supine, standing = (
+            result.phases.supine.features,
+            result.phases.standing.features,
+        )
+        assert standing.hf < supine.hf
+        assert result.hf_response_pct == pytest.approx(
+            (standing.hf / supine.hf - 1.0) * 100.0
+        )
+        assert session_score("orthostatic", result) > orthostatic_score(
+            result.hr_response, 0.0
+        )
+
     def test_hf_hr_pct_change_is_float(self, orthostatic_rr):
         """hf_hr_pct_change must be a float (may be NaN when supine HF/FC is zero)."""
         result = orthostatic_hrv(orthostatic_rr, min_phase_duration=60.0)
@@ -478,37 +494,24 @@ class TestInterpretResponse:
     """Tests for the clinical classification function."""
 
     def test_normal_response(self):
-        """A 15 bpm rise with −40 % HF change should be classified as normal."""
-        assert _interpret_response(15.0, -40.0) == "normal"
+        """A 15 bpm rise should be classified as normal."""
+        assert _interpret_response(15.0) == "normal"
 
     def test_elevated_response(self):
         """A rise above 30 bpm should be classified as elevated_response."""
-        assert _interpret_response(35.0, -40.0) == "elevated_response"
+        assert _interpret_response(35.0) == "elevated_response"
 
     def test_impaired_response(self):
         """A rise below 5 bpm should be classified as impaired_response."""
-        assert _interpret_response(3.0, -30.0) == "impaired_response"
-
-    def test_excessive_vagal_withdrawal(self):
-        """An HF drop below −60 % should trigger excessive_vagal_withdrawal."""
-        assert _interpret_response(15.0, -70.0) == "excessive_vagal_withdrawal"
-
-    def test_elevated_takes_priority_over_vagal(self):
-        """elevated_response should take priority over vagal withdrawal."""
-        assert _interpret_response(35.0, -70.0) == "elevated_response"
-
-    def test_nan_hf_does_not_crash(self):
-        """NaN hf_response_pct must not raise an exception."""
-        result = _interpret_response(15.0, float("nan"))
-        assert result == "normal"
+        assert _interpret_response(3.0) == "impaired_response"
 
     def test_boundary_elevated(self):
         """Exactly 30 bpm rise should still be classified as normal."""
-        assert _interpret_response(30.0, -40.0) == "normal"
+        assert _interpret_response(30.0) == "normal"
 
     def test_boundary_impaired(self):
         """Exactly 5 bpm rise should still be classified as normal."""
-        assert _interpret_response(5.0, -40.0) == "normal"
+        assert _interpret_response(5.0) == "normal"
 
 
 # ======================
@@ -527,7 +530,6 @@ class TestOrthostaticIntegration:
         assert result.interpretation in {
             "elevated_response",
             "normal",
-            "excessive_vagal_withdrawal",
         }
 
     def test_full_protocol_normal_delta(self):

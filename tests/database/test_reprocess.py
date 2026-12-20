@@ -243,6 +243,22 @@ class TestReprocess:
         assert change.changed_fields == ["supine_sampen"]
         assert repo.writes == [("orthostatic", "2099-11-01")]
 
+    def test_orthostatic_sign_before_0_13_is_corrected(self):
+        """A test stored with the former HF sign gets the right values and score."""
+        repo = FakeRepo()
+        rr = load_sample("orthostatic", 0)
+        repo.add_raw("orthostatic", "2099-11-01", rr)
+        old = analyse_session("orthostatic", rr)
+        old.date, old.readiness_score = "2099-11-01", 50.0
+        old.hf_response_pct = -old.hf_response_pct
+        old.score = session_score("orthostatic", old)
+        repo.results["orthostatic"] = {"2099-11-01": old}
+        report = reprocess_sessions(repo, "u", protocol="orthostatic", dry_run=False)
+        assert report.sessions[0].changed_fields == ["hf_response_pct", "score"]
+        new = repo.results["orthostatic"]["2099-11-01"]
+        assert new.hf_response_pct < 0
+        assert new.score == pytest.approx(old.score + 20.0)
+
     def test_vo2max_keeps_stored_hr_max(self):
         """VO2max: the hr_max of the stored estimation is reused."""
         repo = FakeRepo()

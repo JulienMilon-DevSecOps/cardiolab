@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed — HF response on standing (#76)
+
+* `hf_response_pct` had the wrong sign: a drop of HF power on standing was stored as a
+  positive value, while the documentation and `orthostatic_score()` expect a negative one.
+  The HF part of the score (20 points) was therefore always 0 for a normal response.
+* A drop beyond 60 % no longer lowers the score, and `interpretation` no longer gives
+  `excessive_vagal_withdrawal`: no source supports that limit, and the ten sample
+  recordings drop by 92 to 99 %. Labels are kept for sessions stored before.
+* Effect: the score of a test with a drop of 30 % or more rises by up to 20 points (+20 on
+  the ten samples). The readiness score does not change.
+* Documentation: `hf_hr_pct_change` is positive when HF/HR drops, as computed.
+* **To do**: `reprocess_sessions(repo, user_id, protocol="orthostatic", dry_run=False)`.
+
 ## [0.12.1] - 2026-12-20
 
 ### Changed — bounded memory for long recordings (#74)
