@@ -168,8 +168,8 @@ table_orthostatic_comparison(
 |------------|--------------------------|
 | `hr_response` | +5 à +30 bpm |
 | `lf_hf_change` | > 1 (activation sympathique) |
-| `hf_response_pct` | −30 % à −50 % (retrait vagal) |
-| `hf_hr_pct_change` | Négatif (retrait vagal) |
+| `hf_response_pct` | ≤ −30 % (retrait vagal) |
+| `hf_hr_pct_change` | Positif, > 40 % (retrait vagal) |
 
 ---
 
