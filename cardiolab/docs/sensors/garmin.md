@@ -10,8 +10,8 @@
 
 ## Installation du support FIT / FIT Support Installation
 
-**EN:** FIT file parsing requires the optional `fitparse` library:  
-**FR:** Le parsing des fichiers FIT nécessite la bibliothèque optionnelle `fitparse` :
+**EN:** FIT file parsing requires the optional `fitdecode` library (since 0.14.0; `fitparse` before):  
+**FR:** Le parsing des fichiers FIT nécessite la bibliothèque optionnelle `fitdecode` (depuis la 0.14.0 ; `fitparse` avant) :
 
 ```bash
 pip install cardiolab[garmin]
@@ -45,12 +45,12 @@ pip install cardiolab[garmin]
 ### EN
 
 - **Fenix 7 / Forerunner 955**: Widgets → HRV Status → Measure Now
-- **Via an activity**: create a "Meditation" or "Rest" activity of 5 min — the watch records RR intervals in the FIT file if a chest strap is connected.
+- **Via an activity**: create a "Meditation" or "Rest" activity of 5 min — the watch records RR intervals in the FIT file if a chest strap is connected. Checked on 2026-12-21 with a Polar H10 paired over Bluetooth: a 10-minute orthostatic test recorded as "Meditation" gave every beat (747 intervals, no artefact). Avoid "Breathwork": its guided sessions set the breathing rate, which changes HRV.
 
 ### FR
 
 - **Fenix 7 / Forerunner 955** : Widgets → Statut VFC → Mesurer maintenant
-- **Via une activité** : créer une activité "Méditation" ou "Repos" de 5 min — la montre enregistre les intervalles RR dans le FIT si une ceinture thoracique est connectée.
+- **Via une activité** : créer une activité "Méditation" ou "Repos" de 5 min — la montre enregistre les intervalles RR dans le FIT si une ceinture thoracique est connectée. Vérifié le 2026-12-21 avec une Polar H10 appairée en Bluetooth : un test orthostatique de 10 minutes enregistré en "Méditation" a donné tous les battements (747 intervalles, aucun artefact). Éviter "Exercice de respiration" : ses séances guidées imposent le rythme respiratoire, ce qui modifie la VFC.
 
 > **EN:** Without a chest strap, the optical wrist sensor is used. Wrist optical intervals are less accurate for high-frequency (HF, DFA α1) analysis. Use HRM-Pro or HRM-Dual for complete HRV analysis.  
 > **FR:** Sans ceinture thoracique, la montre utilise le capteur optique poignet. Les intervalles RR du capteur optique sont moins précis pour les hautes fréquences (HF, DFA α1). Utiliser une ceinture HRM-Pro ou HRM-Dual pour une analyse HRV complète.
@@ -64,14 +64,14 @@ pip install cardiolab[garmin]
 **EN**
 1. Open **Garmin Connect** (web or app) → Activities.
 2. Select the activity or rest session.
-3. Click **⚙️ → Export to FIT** (web) or **Share → Export File** (app).
-4. The downloaded file has the `.fit` extension.
+3. Click **⚙️ → Export Original** (web) or **Share → Export File** (app).
+4. The web site gives a `.zip` holding the `.fit` file: unzip it first.
 
 **FR**
 1. Ouvrir **Garmin Connect** (web ou app) → Activités.
 2. Sélectionner l'activité ou la session de repos.
-3. Cliquer sur **⚙️ → Exporter vers FIT** (web) ou **Partager → Exporter le fichier** (app).
-4. Le fichier téléchargé porte l'extension `.fit`.
+3. Cliquer sur **⚙️ → Exporter le fichier d'origine** (web) ou **Partager → Exporter le fichier** (app).
+4. Le site donne un `.zip` qui contient le fichier `.fit` : le décompresser d'abord.
 
 ### CSV export (activity summary) / Export CSV (résumé d'activité)
 

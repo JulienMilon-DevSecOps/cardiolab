@@ -16,7 +16,7 @@ session (heart rate from the watch, power from the training app), with
 See ``docs/sensors/indoor_cycling.md`` for the recording set-ups that give
 power, heart rate and beat intervals together.
 
-Requires the optional ``fitparse`` dependency for FIT file support::
+Requires the optional ``fitdecode`` dependency for FIT file support::
 
     pip install cardiolab[garmin]
 
@@ -34,12 +34,12 @@ from pathlib import Path
 import numpy as np
 
 try:
-    import fitparse as _fitparse
+    import fitdecode as _fitdecode
 
-    _FITPARSE_AVAILABLE = True
+    _FITDECODE_AVAILABLE = True
 except ImportError:
-    _fitparse = None  # type: ignore[assignment]
-    _FITPARSE_AVAILABLE = False
+    _fitdecode = None  # type: ignore[assignment]
+    _FITDECODE_AVAILABLE = False
 
 from cardiolab.signals.rr import RRSeries
 from cardiolab.sports import normalize_sport
@@ -62,23 +62,17 @@ def parse_garmin_fit(filepath: str | Path) -> RRSeries:
         :class:`RRSeries` built from all HRV intervals found in the file.
 
     Raises:
-        ImportError: If ``fitparse`` is not installed
+        ImportError: If ``fitdecode`` is not installed
             (``pip install cardiolab[garmin]``).
         FileNotFoundError: If ``filepath`` does not exist.
-        ValueError: If the FIT file contains no HRV messages.
+        ValueError: If the FIT file contains no HRV messages, or is
+            truncated or corrupted.
 
     """
-    _require_fitparse()
-
-    filepath = Path(filepath)
-    if not filepath.exists():
-        raise FileNotFoundError(filepath)
-
-    fitfile = _fitparse.FitFile(str(filepath))
-    rr_intervals = _read_hrv(fitfile)
+    rr_intervals = _read_fit(filepath).intervals
 
     if not rr_intervals:
-        raise ValueError(f"No HRV messages found in FIT file: {filepath.name}")
+        raise ValueError(f"No HRV messages found in FIT file: {Path(filepath).name}")
 
     return RRSeries(rr_intervals)
 
@@ -212,24 +206,20 @@ def parse_fit_records(filepath: str | Path) -> FitRecords:
         :class:`FitRecords` with heart rate, power, cadence and speed.
 
     Raises:
-        ImportError: If ``fitparse`` is not installed.
+        ImportError: If ``fitdecode`` is not installed.
         FileNotFoundError: If ``filepath`` does not exist.
-        ValueError: If the file has no timestamped ``record`` message.
+        ValueError: If the file has no timestamped ``record`` message, or is
+            truncated or corrupted.
 
     """
-    _require_fitparse()
-
-    filepath = Path(filepath)
-    if not filepath.exists():
-        raise FileNotFoundError(filepath)
-
-    fitfile = _fitparse.FitFile(str(filepath))
-    records = _read_records(fitfile)
+    content = _read_fit(filepath)
+    records = content.records
     if records is None:
-        raise ValueError(f"No timestamped record messages in FIT file: {filepath.name}")
-    sport_raw, sub_sport_raw = _read_sport(fitfile)
-    records.sport = normalize_sport(sport_raw, sub_sport_raw)
-    records.sport_raw = sport_raw
+        raise ValueError(
+            f"No timestamped record messages in FIT file: {Path(filepath).name}"
+        )
+    records.sport = normalize_sport(content.sport, content.sub_sport)
+    records.sport_raw = content.sport
     return records
 
 
@@ -450,9 +440,10 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
           read from the file, for diagnosis.
 
     Raises:
-        ImportError: If ``fitparse`` is not installed.
+        ImportError: If ``fitdecode`` is not installed.
         FileNotFoundError: If ``filepath`` does not exist.
-        ValueError: If the file has no timestamped ``record`` message.
+        ValueError: If the file has no timestamped ``record`` message, or is
+            truncated or corrupted.
 
     """
     rec = parse_fit_records(filepath)
@@ -481,39 +472,107 @@ def _held_peak(rec: FitRecords) -> float | None:
     return round(peak.hr_max, 1) if math.isfinite(peak.hr_max) else None
 
 
-def _read_hrv(fitfile) -> list[float]:
-    """Collect the beat intervals of the ``hrv`` messages, in milliseconds."""
-    rr_intervals: list[float] = []
-    for record in fitfile.get_messages("hrv"):
-        for data in record:
-            if data.name == "time" and data.value:
-                for interval in data.value:
-                    if interval is not None and interval > 0:
-                        rr_intervals.append(interval * 1000.0)
-    return rr_intervals
+@dataclass
+class _FitContent:
+    """What cardiolab reads from a FIT file, in one pass."""
+
+    intervals: list[float]
+    records: FitRecords | None
+    sport: str | None
+    sub_sport: str | None
 
 
-def _read_records(fitfile) -> FitRecords | None:
-    """Collect the timestamped ``record`` messages, or ``None`` if there is none."""
-    stamps: list[datetime] = []
-    hr: list[float] = []
-    power: list[float] = []
-    cadence: list[float] = []
-    speed: list[float] = []
-    for record in fitfile.get_messages("record"):
-        ts = record.get_value("timestamp")
-        if ts is None:
-            continue
-        stamps.append(ts)
-        h = record.get_value("heart_rate")
-        hr.append(float(h) if h else np.nan)  # 0 = drop-out
-        power.append(_as_float(record.get_value("power")))
-        cadence.append(_as_float(record.get_value("cadence")))
-        spd = record.get_value("enhanced_speed")
-        speed.append(_as_float(spd if spd is not None else record.get_value("speed")))
-    if not stamps:
+def _read_fit(filepath: str | Path) -> _FitContent:
+    """Read the beat intervals, the records and the sport of a FIT file.
+
+    The file is read once. Its CRC is checked: a truncated or corrupted file
+    raises ``ValueError`` instead of giving part of its content.
+
+    Raises:
+        ImportError: If ``fitdecode`` is not installed.
+        FileNotFoundError: If ``filepath`` does not exist.
+        ValueError: If the file is truncated or corrupted.
+
+    """
+    _require_fit_reader()
+    filepath = Path(filepath)
+    if not filepath.exists():
+        raise FileNotFoundError(filepath)
+
+    intervals: list[float] = []
+    rows: list[tuple] = []
+    sports: dict[str, tuple[str, str | None]] = {}
+    try:
+        with _fitdecode.FitReader(
+            str(filepath), check_crc=_fitdecode.CrcCheck.ENABLED
+        ) as reader:
+            for frame in reader:
+                if not isinstance(frame, _fitdecode.FitDataMessage):
+                    continue
+                if frame.name == "hrv":
+                    intervals.extend(_hrv_intervals(_value(frame, "time")))
+                elif frame.name == "record":
+                    row = _record_row(frame)
+                    if row is not None:
+                        rows.append(row)
+                elif frame.name in ("session", "sport") and frame.name not in sports:
+                    sport = _value(frame, "sport")
+                    if sport is not None:
+                        sub_sport = _value(frame, "sub_sport")
+                        sports[frame.name] = (
+                            str(sport),
+                            str(sub_sport) if sub_sport is not None else None,
+                        )
+    except (_fitdecode.FitError, TypeError, ValueError, KeyError, IndexError) as exc:
+        raise ValueError(
+            f"{filepath.name} is a FIT file but cannot be read (truncated or "
+            f"corrupted): {exc}"
+        ) from exc
+
+    # The session message describes the activity; the sport message is a fallback
+    sport, sub_sport = sports.get("session") or sports.get("sport") or (None, None)
+    return _FitContent(intervals, _records(rows), sport, sub_sport)
+
+
+def _value(frame, name: str):
+    """Value of a field of a FIT message, ``None`` when it is absent."""
+    return frame.get_value(name, fallback=None)
+
+
+def _hrv_intervals(value) -> list[float]:
+    """Beat intervals of one ``hrv`` message (seconds), in milliseconds."""
+    if value is None:
+        return []
+    values = value if isinstance(value, (tuple, list)) else (value,)
+    return [v * 1000.0 for v in values if v is not None and v > 0]
+
+
+def _record_row(frame) -> tuple | None:
+    """``(time, heart rate, power, cadence, speed)`` of a ``record`` message.
+
+    ``None`` without a timestamp. The time is in UTC, without a time zone, as
+    written in the file.
+    """
+    ts = _value(frame, "timestamp")
+    if not isinstance(ts, datetime):
         return None
-    t0 = stamps[0]
+    h = _value(frame, "heart_rate")
+    spd = _value(frame, "enhanced_speed")
+    return (
+        ts.replace(tzinfo=None),
+        float(h) if h else np.nan,  # 0 = drop-out
+        _as_float(_value(frame, "power")),
+        _as_float(_value(frame, "cadence")),
+        _as_float(spd if spd is not None else _value(frame, "speed")),
+    )
+
+
+def _records(rows: list[tuple]) -> FitRecords | None:
+    """Per-second samples of the ``record`` rows, or ``None`` if there is none."""
+    if not rows:
+        return None
+    t0 = rows[0][0]
+    stamps, hr, power, cadence, speed = zip(*rows, strict=True)
     return FitRecords(
         start=t0,
         time_sec=np.array([(t - t0).total_seconds() for t in stamps]),
@@ -563,24 +622,9 @@ def _finite_max(values: np.ndarray) -> float | None:
     return float(ok.max()) if len(ok) else None
 
 
-def _read_sport(fitfile) -> tuple[str | None, str | None]:
-    """Return the activity ``(sport, sub_sport)`` of a FIT file, or ``(None, None)``.
-
-    Looks at the ``session`` messages first (one per activity), then at the
-    ``sport`` message; the first one carrying a ``sport`` value wins.
-    """
-    for message_name in ("session", "sport"):
-        for message in fitfile.get_messages(message_name):
-            sport = message.get_value("sport")
-            if sport is not None:
-                sub_sport = message.get_value("sub_sport")
-                return str(sport), (str(sub_sport) if sub_sport is not None else None)
-    return None, None
-
-
-def _require_fitparse() -> None:
-    """Raise ImportError if fitparse is not available."""
-    if not _FITPARSE_AVAILABLE:
+def _require_fit_reader() -> None:
+    """Raise ImportError if fitdecode, the FIT reader, is not available."""
+    if not _FITDECODE_AVAILABLE:
         raise ImportError(
-            "fitparse is required for Garmin FIT support: pip install cardiolab[garmin]"
+            "fitdecode is required for Garmin FIT support: pip install cardiolab[garmin]"
         )
