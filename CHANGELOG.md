@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed — FIT files read with fitdecode (#78)
+
+* The `garmin` extra now installs `fitdecode` (MIT, maintained) instead of `fitparse`, which
+  has had no release since 2020 and calls a deprecated function of Python. Garmin's own FIT
+  SDK was not used: its licence does not allow distribution under the AGPL.
+* Same results: on ten real files (indoor cycling, a watch with a chest strap), beat
+  intervals, per-second records, suggested type, dates and session summary are identical.
+  Reading is about 30 % faster.
+* A FIT file is read once, and its CRC is checked: a truncated or corrupted file raises
+  `ValueError` (`UnreadableFileError` in `inspect_recording`) instead of giving part of its
+  content. Times stay in UTC without a time zone, as before.
+* `sport_raw` gives the name of sports recent in the FIT profile (`"meditation"`) where it
+  gave a number (`"67"`). The sport code does not change (`"other"`).
+* Tests read real FIT files built by a small encoder (`tests/sensors_tools/fit_files.py`)
+  instead of mocks.
+* No reprocessing needed. Projects that import `fitparse` through cardiolab must install it
+  themselves.
+
 ## [0.13.0] - 2026-12-20
 
 ### Fixed — HF response on standing (#76)

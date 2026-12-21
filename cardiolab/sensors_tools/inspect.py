@@ -210,7 +210,7 @@ def inspect_recording(path: str | Path) -> RecordingInfo:
             (binary file, CSV without RR column, free text…).
         UnreadableFileError: If the file is empty, truncated or corrupted.
         NoRRIntervalsError: If the file holds no usable recording.
-        ImportError: For a FIT file when ``fitparse`` is not installed
+        ImportError: For a FIT file when ``fitdecode`` is not installed
             (``pip install cardiolab[garmin]``).
 
     """
@@ -313,17 +313,12 @@ def suggest_type(rr: RRSeries) -> tuple[str, str]:
 
 def _inspect_fit(path: Path) -> Recording:
     """Read a FIT activity: beat intervals, per-second records and sport."""
-    _garmin._require_fitparse()
     try:
-        fitfile = _garmin._fitparse.FitFile(str(path))
-        intervals = _garmin._read_hrv(fitfile)
-        records = _garmin._read_records(fitfile)
-        sport_raw, sub_sport_raw = _garmin._read_sport(fitfile)
-    except (ValueError, OSError, EOFError, KeyError, IndexError) as exc:
-        raise UnreadableFileError(
-            f"{path.name} is a FIT file but cannot be read (truncated or "
-            f"corrupted): {exc}"
-        ) from exc
+        content = _garmin._read_fit(path)
+    except (ValueError, OSError, EOFError) as exc:
+        raise UnreadableFileError(str(exc)) from exc
+    intervals, records = content.intervals, content.records
+    sport_raw, sub_sport_raw = content.sport, content.sub_sport
 
     has_activity = records is not None
     rr = _rr_or_none(intervals)

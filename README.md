@@ -64,7 +64,7 @@ The core needs only numpy, scipy and matplotlib. Optional extras add features:
 |-------|------|---------|
 | `analysis` | pandas report tables, DataFrame exports | `pip install "cardiolab[analysis]"` |
 | `database` | PostgreSQL storage (psycopg2) | `pip install "cardiolab[database]"` |
-| `garmin` | Garmin `.fit` files (fitparse) | `pip install "cardiolab[garmin]"` |
+| `garmin` | Garmin `.fit` files (fitdecode) | `pip install "cardiolab[garmin]"` |
 
 Combine them as needed: `pip install "cardiolab[analysis,garmin]"` —
 with uv: `uv add "cardiolab[analysis,garmin]"`.

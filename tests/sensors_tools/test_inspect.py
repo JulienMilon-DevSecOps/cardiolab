@@ -6,7 +6,7 @@ import shutil
 import struct
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -18,11 +18,13 @@ from cardiolab.sensors_tools.inspect import (
     RECORDING_TYPES,
     NoRRIntervalsError,
     RecordingError,
+    RecordingInfo,
     UnknownFormatError,
     UnreadableFileError,
     suggest_type,
 )
 from cardiolab.signals.rr import RRSeries
+from tests.sensors_tools.fit_files import fit_file
 
 DATASETS = Path(__file__).resolve().parents[2] / "cardiolab" / "datasets"
 RESTING = DATASETS / "resting" / "2026-04-26.txt"
@@ -80,47 +82,31 @@ def _write_lines(path: Path, values) -> Path:
     return path
 
 
-def _fitfile(rr_sec=(), hr=(), sport=None):
-    """Mock FitFile: ``hrv`` messages, 1 Hz ``record`` messages, ``session`` sport."""
+def _fit(path: Path, rr_sec=(), hr=(), sport=None) -> RecordingInfo:
+    """Write a real FIT activity in ``path`` and inspect it.
 
-    def message(values: dict):
-        msg = MagicMock()
-        msg.get_value.side_effect = values.get
-        return msg
-
-    hrv = MagicMock()
-    data = MagicMock()
-    data.name = "time"
-    data.value = tuple(rr_sec)
-    hrv.__iter__ = MagicMock(side_effect=lambda: iter([data]))
-    messages = {
-        "hrv": [hrv] if rr_sec else [],
-        "record": [
-            message({"timestamp": _T0 + timedelta(seconds=i), "heart_rate": h})
-            for i, h in enumerate(hr)
-        ],
-        "session": [message({"sport": sport})] if sport else [],
-    }
-    fitfile = MagicMock()
-    fitfile.get_messages.side_effect = lambda name: iter(messages.get(name, []))
-    return fitfile
+    ``hrv`` messages for ``rr_sec``, 1 Hz ``record`` messages for ``hr``, a
+    ``session`` message for ``sport``.
+    """
+    records = [
+        {"timestamp": _T0 + timedelta(seconds=i), "heart_rate": h}
+        for i, h in enumerate(hr)
+    ]
+    path.write_bytes(
+        fit_file(
+            [v * 1000 for v in rr_sec],
+            records=records,
+            session=(sport, None) if sport else None,
+        )
+    )
+    return inspect_recording(path)
 
 
 @pytest.fixture
 def fit_path(tmp_path):
-    """Write a FIT header in a file with a misleading extension."""
-    path = tmp_path / "activity.txt"
-    path.write_bytes(FIT_HEADER)
-    return path
-
-
-def _inspect_fit(path, fitfile):
-    with (
-        patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", True),
-        patch("cardiolab.sensors_tools.garmin._fitparse") as fitparse,
-    ):
-        fitparse.FitFile.return_value = fitfile
-        return inspect_recording(path)
+    """Return the path of a FIT file with a misleading extension."""
+    pytest.importorskip("fitdecode")
+    return tmp_path / "activity.txt"
 
 
 # ======================
@@ -332,14 +318,14 @@ class TestFit:
 
     def test_running_is_workout(self, fit_path):
         """A running activity without beat intervals: workout."""
-        info = _inspect_fit(fit_path, _fitfile(hr=[140.0] * 1800, sport="running"))
+        info = _fit(fit_path, hr=[140.0] * 1800, sport="running")
         assert info.format == "garmin_fit"
         assert info.suggested_type == "workout"
         (rec,) = info.recordings
         assert rec.sport == "running"
         assert rec.rr is None
         assert rec.quality is None
-        assert rec.start == _T0
+        assert rec.start == _T0.replace(tzinfo=None)  # UTC, as in the file
         assert rec.date == date(2026, 12, 10)
         assert rec.duration_sec == pytest.approx(1799.0)
         assert "running" in rec.reason
@@ -347,9 +333,7 @@ class TestFit:
     def test_workout_with_beat_intervals(self, fit_path):
         """A sport wins over the RR rules; the beats are kept."""
         rr_sec = [v / 1000 for v in _rr(500, 600)]
-        info = _inspect_fit(
-            fit_path, _fitfile(rr_sec=rr_sec, hr=[120.0] * 600, sport="cycling")
-        )
+        info = _fit(fit_path, rr_sec=rr_sec, hr=[120.0] * 600, sport="cycling")
         rec = info.recordings[0]
         assert info.suggested_type == "workout"
         assert rec.n_beats == len(rr_sec)
@@ -358,37 +342,53 @@ class TestFit:
     def test_beat_intervals_without_sport(self, fit_path):
         """Without a sport, the RR rules decide (morning measurement on a watch)."""
         rr_sec = [v / 1000 for v in _rr(1000, 300)]
-        info = _inspect_fit(fit_path, _fitfile(rr_sec=rr_sec, sport="generic"))
+        info = _fit(fit_path, rr_sec=rr_sec, sport="generic")
+        assert info.suggested_type == "resting"
+        assert info.recordings[0].sport == "other"
+
+    def test_meditation_activity_uses_the_rr_rules(self, fit_path):
+        """A test recorded as a Meditation activity is not taken for a workout."""
+        rr_sec = [v / 1000 for v in _rr(1000, 300)]
+        info = _fit(fit_path, rr_sec=rr_sec, hr=[60.0] * 300, sport="meditation")
         assert info.suggested_type == "resting"
         assert info.recordings[0].sport == "other"
 
     def test_records_without_sport_nor_rr(self, fit_path):
         """Records without a sport nor beats: unknown."""
-        info = _inspect_fit(fit_path, _fitfile(hr=[70.0] * 60))
+        info = _fit(fit_path, hr=[70.0] * 60)
         assert info.suggested_type == "unknown"
 
     def test_empty_activity(self, fit_path):
         """Neither beats nor records: no recording."""
         with pytest.raises(NoRRIntervalsError):
-            _inspect_fit(fit_path, _fitfile())
+            _fit(fit_path)
 
-    def test_truncated_file(self, fit_path):
-        """A real fitparse on a header without data: unreadable."""
-        pytest.importorskip("fitparse")
+    def test_header_without_data(self, fit_path):
+        """A FIT header without any message: unreadable."""
+        fit_path.write_bytes(FIT_HEADER)
         with pytest.raises(UnreadableFileError, match="FIT"):
             inspect_recording(fit_path)
 
-    def test_parse_error(self, fit_path):
-        """A fitparse error while reading becomes UnreadableFileError."""
-        fitfile = MagicMock()
-        fitfile.get_messages.side_effect = ValueError("bad CRC")
-        with pytest.raises(UnreadableFileError, match="bad CRC"):
-            _inspect_fit(fit_path, fitfile)
+    def test_truncated_file(self, fit_path):
+        """An activity cut in the middle: unreadable, not read in part."""
+        rr_sec = [v / 1000 for v in _rr(1000, 300)]
+        fit_path.write_bytes(fit_file([v * 1000 for v in rr_sec])[:-100])
+        with pytest.raises(UnreadableFileError, match="truncated or corrupted"):
+            inspect_recording(fit_path)
 
-    def test_fitparse_missing(self, fit_path):
-        """Without fitparse, the error says which extra to install."""
+    def test_wrong_crc(self, fit_path):
+        """One byte changed: the CRC check refuses the file."""
+        data = bytearray(fit_file(_rr(1000, 300)))
+        data[-5] ^= 0x01
+        fit_path.write_bytes(bytes(data))
+        with pytest.raises(UnreadableFileError, match="truncated or corrupted"):
+            inspect_recording(fit_path)
+
+    def test_fit_reader_missing(self, fit_path):
+        """Without fitdecode, the error says which extra to install."""
+        fit_path.write_bytes(FIT_HEADER)
         with (
-            patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", False),
+            patch("cardiolab.sensors_tools.garmin._FITDECODE_AVAILABLE", False),
             pytest.raises(ImportError, match="cardiolab\\[garmin\\]"),
         ):
             inspect_recording(fit_path)
