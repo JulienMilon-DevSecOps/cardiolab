@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.14.1] - 2026-12-21
 
 ### Fixed — absurd RR values (#79)
 
@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time lose precision: it keeps the linear interpolation instead of the cubic spline. Series
   without such values give the same results.
 * No reprocessing needed.
+
+### Security — Apple Health XML read with defusedxml (#80)
+
+* `parse_apple_health_export` reads the file with `defusedxml`, a new core dependency (pure
+  Python, no dependency of its own). Entity declarations and external references raise
+  `ValueError`, whatever the version of expat installed; the DTD of a real export is still
+  accepted. Python 3.13 with a recent expat already resisted these files: this makes it
+  explicit and independent of the system.
 
 ## [0.14.0] - 2026-12-21
 

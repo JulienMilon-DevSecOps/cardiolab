@@ -203,6 +203,53 @@ class TestParseAppleHealthExport:
             parse_apple_health_export(f)
 
 
+class TestUnsafeXml:
+    """Entities and external references are refused, the export DTD is not."""
+
+    def test_export_dtd_accepted(self, tmp_path):
+        """A real export starts with an internal DTD: it is read as before."""
+        dtd = (
+            "<!DOCTYPE HealthData [\n"
+            "<!ELEMENT HealthData (Record*)>\n"
+            "<!ATTLIST HealthData locale CDATA #REQUIRED>\n"
+            "<!ELEMENT Record EMPTY>\n"
+            "]>\n"
+        )
+        header, body = HEALTH_XML.split("\n", 1)
+        f = tmp_path / "export.xml"
+        f.write_text(f"{header}\n{dtd}{body}")
+        assert len(parse_apple_health_export(f)) == 4
+
+    def test_xml_bomb_refused(self, tmp_path):
+        """Nested entities (billion laughs) raise ValueError."""
+        entities = "".join(
+            f'<!ENTITY e{i} "{f"&e{i - 1};" * 10 if i else "lol"}">\n'
+            for i in range(10)
+        )
+        f = tmp_path / "export.xml"
+        f.write_text(
+            f'<?xml version="1.0"?>\n<!DOCTYPE HealthData [\n{entities}]>\n'
+            '<HealthData><Record type="x" value="&e9;"/></HealthData>\n'
+        )
+        with pytest.raises(ValueError, match="Cannot parse XML"):
+            parse_apple_health_export(f)
+
+    def test_external_entity_refused(self, tmp_path):
+        """An entity pointing to a local file raises ValueError, unread."""
+        secret = tmp_path / "secret.txt"
+        secret.write_text("not-for-you")
+        f = tmp_path / "export.xml"
+        f.write_text(
+            '<?xml version="1.0"?>\n'
+            f'<!DOCTYPE HealthData [<!ENTITY x SYSTEM "{secret.as_uri()}">]>\n'
+            '<HealthData><Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN"'
+            ' startDate="2026-01-10" sourceName="&x;" value="45"/></HealthData>\n'
+        )
+        with pytest.raises(ValueError, match="Cannot parse XML") as exc_info:
+            parse_apple_health_export(f)
+        assert "not-for-you" not in str(exc_info.value)
+
+
 # ======================
 # extract_hrv_samples
 # ======================

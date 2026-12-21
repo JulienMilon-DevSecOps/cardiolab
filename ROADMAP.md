@@ -41,6 +41,7 @@ starts once the previous one is tagged. Each item maps to one GitLab issue
 | v0.12.1 | P2 | Bounded memory of the Lomb-Scargle spectrum and faster artefact detection (#74); nine more orthostatic sample recordings, a series over two weeks (#75) — **ready 2026-12-20** | — | No |
 | v0.13.0 | P1 | Orthostatic test: sign of the HF response and end of the 60 % limit (#76); readiness of stored tests updated alone, for cardioanalysis-api (#77) — **ready 2026-12-20** | — | Yes — orthostatic sessions |
 | v0.14.0 | P2 | FIT files read with fitdecode instead of fitparse, CRC checked (#78) — **ready 2026-12-21** (identical results on ten real files) | — | No |
+| v0.14.1 | P1 | Absurd RR values dropped on reading, artefact correction without error (#79); Apple Health XML read with defusedxml (#80) — **ready 2026-12-21** | — | No |
 
 ---
 
