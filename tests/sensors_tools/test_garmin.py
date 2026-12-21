@@ -1,16 +1,20 @@
-"""Unit tests for the Garmin FIT and CSV parsers."""
+"""Unit tests for the Garmin FIT and CSV parsers.
+
+The FIT files are built by :mod:`tests.sensors_tools.fit_files` and read by
+the real ``fitdecode``.
+"""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock, patch
+from datetime import datetime, timedelta
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from cardiolab.sensors_tools.garmin import (
     FitRecords,
-    _require_fitparse,
+    _require_fit_reader,
     align_from_anchors,
     extract_training_session_garmin,
     merge_fit_records,
@@ -19,71 +23,107 @@ from cardiolab.sensors_tools.garmin import (
     parse_garmin_fit,
 )
 from cardiolab.signals.rr import RRSeries
+from tests.sensors_tools.fit_files import START, fit_file, write_fit
+
+pytest.importorskip("fitdecode")
 
 # ======================
-# HELPERS — FIT mocks
+# HELPERS — FIT files
 # ======================
 
-# RR intervals in seconds (representative resting session at ~70 bpm)
-_RR_SEC = [0.800, 0.810, 0.795, 0.820, 0.805, 0.790, 0.815, 0.800, 0.810, 0.795]
-_RR_MS = [v * 1000.0 for v in _RR_SEC]
+# RR intervals (ms), representative resting session at ~75 bpm
+_RR_MS = [800.0, 810.0, 795.0, 820.0, 805.0, 790.0, 815.0, 800.0, 810.0, 795.0]
 
-# HR samples for a training session
+# HR samples of a training session, one every 5 s (smart recording)
 _HR_SAMPLES = [140.0, 145.0, 150.0, 148.0, 152.0, 147.0, 143.0, 138.0]
-_T0 = datetime(2026, 1, 10, 7, 30, 0, tzinfo=UTC)
-_TIMESTAMPS = [_T0 + timedelta(seconds=i * 5) for i in range(len(_HR_SAMPLES))]
+_TIMESTAMPS = [START + timedelta(seconds=i * 5) for i in range(len(_HR_SAMPLES))]
+_HR_ROWS = [
+    {"timestamp": ts, "heart_rate": hr}
+    for ts, hr in zip(_TIMESTAMPS, _HR_SAMPLES, strict=True)
+]
 
 
-def _make_hrv_fitfile():
-    """Return a mock FitFile with HRV messages."""
-    hrv_data = MagicMock()
-    hrv_data.name = "time"
-    hrv_data.value = tuple(_RR_SEC)
+@pytest.fixture
+def fit(tmp_path):
+    """Write a FIT file built with :func:`fit_file` and return its path."""
 
-    hrv_msg = MagicMock()
-    hrv_msg.__iter__ = MagicMock(return_value=iter([hrv_data]))
+    def _write(*args, **kwargs):
+        return write_fit(tmp_path / "activity.fit", *args, **kwargs)
 
-    fitfile = MagicMock()
-    fitfile.get_messages.side_effect = lambda name: (
-        iter([hrv_msg]) if name == "hrv" else iter([])
-    )
-    return fitfile
+    return _write
 
 
-def _make_training_fitfile(session=None, sport_msg=None):
-    """Return a mock FitFile with record messages (training session).
+# ======================
+# parse_garmin_fit
+# ======================
 
-    ``session`` / ``sport_msg``: optional ``(sport, sub_sport)`` tuples for the
-    FIT ``session`` and ``sport`` messages.
-    """
 
-    def _make_record(hr, ts):
-        rec = MagicMock()
-        rec.get_value.side_effect = lambda field: (
-            hr if field == "heart_rate" else ts if field == "timestamp" else None
-        )
-        return rec
+class TestParseGarminFit:
+    """Tests for parse_garmin_fit()."""
 
-    records = [
-        _make_record(hr, ts) for hr, ts in zip(_HR_SAMPLES, _TIMESTAMPS, strict=False)
-    ]
+    def test_returns_rrseries(self, fit):
+        """Returns a valid RRSeries from a FIT file with HRV messages."""
+        assert isinstance(parse_garmin_fit(fit(_RR_MS)), RRSeries)
 
-    def _make_sport_msg(values):
-        sport, sub_sport = values
-        msg = MagicMock()
-        msg.get_value.side_effect = lambda field: (
-            sport if field == "sport" else sub_sport if field == "sub_sport" else None
-        )
-        return msg
+    def test_rr_values_in_ms_and_in_order(self, fit):
+        """Intervals (seconds in the file) are given in ms, in file order."""
+        rr = parse_garmin_fit(fit(_RR_MS))
+        assert np.allclose(rr.intervals, _RR_MS)
 
-    messages = {
-        "record": records,
-        "session": [_make_sport_msg(session)] if session else [],
-        "sport": [_make_sport_msg(sport_msg)] if sport_msg else [],
-    }
-    fitfile = MagicMock()
-    fitfile.get_messages.side_effect = lambda name: iter(messages.get(name, []))
-    return fitfile
+    def test_padding_values_skipped(self, fit):
+        """The unused slots of the last hrv message are not intervals."""
+        rr = parse_garmin_fit(fit(_RR_MS[:7]))  # 5 + 2 values, 3 empty slots
+        assert len(rr) == 7
+
+    def test_file_not_found(self, tmp_path):
+        """Raises FileNotFoundError for a missing file."""
+        with pytest.raises(FileNotFoundError):
+            parse_garmin_fit(tmp_path / "missing.fit")
+
+    def test_no_hrv_messages_raises(self, fit):
+        """Raises ValueError when the FIT file has no HRV messages."""
+        with pytest.raises(ValueError, match="No HRV messages"):
+            parse_garmin_fit(fit(records=_HR_ROWS))
+
+    def test_accepts_string_path(self, fit):
+        """Accepts a string path as well as a Path object."""
+        assert isinstance(parse_garmin_fit(str(fit(_RR_MS))), RRSeries)
+
+    def test_fit_reader_not_available_raises(self, fit):
+        """Raises ImportError when fitdecode is not installed."""
+        path = fit(_RR_MS)
+        with (
+            patch("cardiolab.sensors_tools.garmin._FITDECODE_AVAILABLE", False),
+            pytest.raises(ImportError, match="fitdecode"),
+        ):
+            parse_garmin_fit(path)
+
+
+class TestDamagedFitFile:
+    """A truncated or corrupted FIT file is refused, never read in part."""
+
+    def test_truncated_file(self, tmp_path):
+        """Cut in the middle of the messages: ValueError."""
+        path = tmp_path / "cut.fit"
+        path.write_bytes(fit_file(_RR_MS, records=_HR_ROWS)[:60])
+        with pytest.raises(ValueError, match="cannot be read"):
+            parse_garmin_fit(path)
+
+    def test_wrong_crc(self, tmp_path):
+        """One value changed, CRC no longer matching: ValueError."""
+        data = bytearray(fit_file(_RR_MS, records=_HR_ROWS))
+        data[-5] ^= 0x01
+        path = tmp_path / "bad-crc.fit"
+        path.write_bytes(bytes(data))
+        with pytest.raises(ValueError, match="cannot be read"):
+            parse_fit_records(path)
+
+    def test_header_only(self, tmp_path):
+        """A header without any message: ValueError."""
+        path = tmp_path / "header.fit"
+        path.write_bytes(fit_file()[:14])
+        with pytest.raises(ValueError, match="cannot be read"):
+            parse_garmin_fit(path)
 
 
 # ======================
@@ -113,98 +153,6 @@ Timestamp,RR Interval (ms)
 2026-01-10T07:30:01,0
 2026-01-10T07:30:02,810
 """
-
-
-# ======================
-# parse_garmin_fit
-# ======================
-
-
-class TestParseGarminFit:
-    """Tests for parse_garmin_fit()."""
-
-    @pytest.fixture(autouse=True)
-    def _fitparse_available(self):
-        with patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", True):
-            yield
-
-    def test_returns_rrseries(self, tmp_path):
-        """Returns a valid RRSeries from a FIT file with HRV messages."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")  # content read by mock
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_hrv_fitfile()
-            rr = parse_garmin_fit(fit_file)
-
-        assert isinstance(rr, RRSeries)
-
-    def test_rr_values_converted_to_ms(self, tmp_path):
-        """RR intervals are converted from seconds to milliseconds."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_hrv_fitfile()
-            rr = parse_garmin_fit(fit_file)
-
-        import numpy as np
-
-        assert np.allclose(sorted(rr.intervals), sorted(_RR_MS), atol=0.1)
-
-    def test_length_matches_intervals(self, tmp_path):
-        """RRSeries length matches the number of HRV intervals in the FIT."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_hrv_fitfile()
-            rr = parse_garmin_fit(fit_file)
-
-        assert len(rr) == len(_RR_SEC)
-
-    def test_file_not_found(self, tmp_path):
-        """Raises FileNotFoundError for a missing file."""
-        with (
-            patch("cardiolab.sensors_tools.garmin._fitparse"),
-            pytest.raises(FileNotFoundError),
-        ):
-            parse_garmin_fit(tmp_path / "missing.fit")
-
-    def test_no_hrv_messages_raises(self, tmp_path):
-        """Raises ValueError when the FIT file has no HRV messages."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        empty_fitfile = MagicMock()
-        empty_fitfile.get_messages.return_value = iter([])
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = empty_fitfile
-            with pytest.raises(ValueError, match="No HRV messages"):
-                parse_garmin_fit(fit_file)
-
-    def test_accepts_string_path(self, tmp_path):
-        """Accepts a string path as well as a Path object."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_hrv_fitfile()
-            rr = parse_garmin_fit(str(fit_file))
-
-        assert isinstance(rr, RRSeries)
-
-    def test_fitparse_not_available_raises(self, tmp_path):
-        """Raises ImportError when fitparse is not installed."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with (
-            patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", False),
-            pytest.raises(ImportError, match="fitparse"),
-        ):
-            parse_garmin_fit(fit_file)
 
 
 # ======================
@@ -279,20 +227,9 @@ class TestParseGarminCsv:
 class TestExtractTrainingSessionGarmin:
     """Tests for extract_training_session_garmin()."""
 
-    @pytest.fixture(autouse=True)
-    def _fitparse_available(self):
-        with patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", True):
-            yield
-
-    def test_returns_dict(self, tmp_path):
+    def test_returns_dict(self, fit):
         """Returns a dict with the expected keys (sport fields added in v0.3.4)."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_training_fitfile()
-            result = extract_training_session_garmin(fit_file)
-
+        result = extract_training_session_garmin(fit(records=_HR_ROWS))
         assert set(result.keys()) == {
             "duration_min",
             "hr_mean",
@@ -304,106 +241,55 @@ class TestExtractTrainingSessionGarmin:
             "sport_raw",
         }
 
-    def test_hr_mean_computed(self, tmp_path):
+    def test_hr_mean_computed(self, fit):
         """hr_mean is the mean of all recorded HR values."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_training_fitfile()
-            result = extract_training_session_garmin(fit_file)
-
+        result = extract_training_session_garmin(fit(records=_HR_ROWS))
         expected_mean = sum(_HR_SAMPLES) / len(_HR_SAMPLES)
         assert result["hr_mean"] == pytest.approx(expected_mean, abs=0.1)
 
-    def test_hr_peak_smart_recording(self, tmp_path):
+    def test_hr_peak_smart_recording(self, fit):
         """One sample every 5 s (smart recording): held peak still found, below hr_max."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_training_fitfile()
-            result = extract_training_session_garmin(fit_file)
-
+        result = extract_training_session_garmin(fit(records=_HR_ROWS))
         assert result["hr_peak"] is not None
         assert 148.0 <= result["hr_peak"] <= max(_HR_SAMPLES)
 
-    def test_hr_max_computed(self, tmp_path):
+    def test_hr_max_computed(self, fit):
         """hr_max is the maximum HR value."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_training_fitfile()
-            result = extract_training_session_garmin(fit_file)
-
+        result = extract_training_session_garmin(fit(records=_HR_ROWS))
         assert result["hr_max"] == max(_HR_SAMPLES)
 
-    def test_duration_computed(self, tmp_path):
+    def test_duration_computed(self, fit):
         """duration_min is derived from first and last timestamps."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_training_fitfile()
-            result = extract_training_session_garmin(fit_file)
-
+        result = extract_training_session_garmin(fit(records=_HR_ROWS))
         # 8 samples × 5 s apart = 35 s total = 35/60 min
         expected_min = (len(_HR_SAMPLES) - 1) * 5 / 60.0
         assert result["duration_min"] == pytest.approx(expected_min, abs=0.01)
 
     def test_file_not_found(self, tmp_path):
         """Raises FileNotFoundError for a missing file."""
-        with (
-            patch("cardiolab.sensors_tools.garmin._fitparse"),
-            pytest.raises(FileNotFoundError),
-        ):
+        with pytest.raises(FileNotFoundError):
             extract_training_session_garmin(tmp_path / "missing.fit")
 
-    def test_no_records_raises(self, tmp_path):
+    def test_no_records_raises(self, fit):
         """Raises ValueError when the FIT file has no record message."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
+        with pytest.raises(ValueError, match="No timestamped record"):
+            extract_training_session_garmin(fit(_RR_MS))
 
-        empty_fitfile = MagicMock()
-        empty_fitfile.get_messages.return_value = iter([])
-
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = empty_fitfile
-            with pytest.raises(ValueError, match="No timestamped record"):
-                extract_training_session_garmin(fit_file)
-
-    def test_fitparse_not_available_raises(self, tmp_path):
-        """Raises ImportError when fitparse is not installed."""
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-
+    def test_fit_reader_not_available_raises(self, fit):
+        """Raises ImportError when fitdecode is not installed."""
+        path = fit(records=_HR_ROWS)
         with (
-            patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", False),
-            pytest.raises(ImportError, match="fitparse"),
+            patch("cardiolab.sensors_tools.garmin._FITDECODE_AVAILABLE", False),
+            pytest.raises(ImportError, match="fitdecode"),
         ):
-            extract_training_session_garmin(fit_file)
-
-
-# ======================
-# _require_fitparse
-# ======================
+            extract_training_session_garmin(path)
 
 
 class TestExtractTrainingSessionGarminSport:
     """Sport read from the FIT session / sport messages (v0.3.4)."""
 
-    @pytest.fixture(autouse=True)
-    def _fitparse_available(self):
-        with patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", True):
-            yield
-
-    def _extract(self, tmp_path, **messages):
-        fit_file = tmp_path / "activity.fit"
-        fit_file.write_bytes(b"")
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_training_fitfile(**messages)
-            return extract_training_session_garmin(fit_file)
+    def _extract(self, fit, **messages):
+        return extract_training_session_garmin(fit(records=_HR_ROWS, **messages))
 
     @pytest.mark.parametrize(
         ("session", "expected"),
@@ -416,52 +302,57 @@ class TestExtractTrainingSessionGarminSport:
             (("soccer", None), "football"),
         ],
     )
-    def test_sport_from_session_message(self, tmp_path, session, expected):
+    def test_sport_from_session_message(self, fit, session, expected):
         """FIT sport + sub-sport are normalised to a reference code."""
-        result = self._extract(tmp_path, session=session)
+        result = self._extract(fit, session=session)
         assert result["sport"] == expected
         assert result["sport_raw"] == session[0]
 
-    def test_falls_back_to_sport_message(self, tmp_path):
+    def test_falls_back_to_sport_message(self, fit):
         """Without a session sport, the sport message is used."""
-        result = self._extract(tmp_path, sport_msg=("cycling", "road"))
+        result = self._extract(fit, sport_msg=("cycling", "road"))
         assert result["sport"] == "cycling"
 
-    def test_session_message_takes_priority(self, tmp_path):
+    def test_session_message_takes_priority(self, fit):
         """The session message wins over the sport message."""
         result = self._extract(
-            tmp_path, session=("running", "trail"), sport_msg=("cycling", None)
+            fit, session=("running", "trail"), sport_msg=("cycling", None)
         )
         assert result["sport"] == "trail"
 
-    def test_no_sport_gives_other(self, tmp_path):
+    def test_no_sport_gives_other(self, fit):
         """A file without sport information gives "other" and no error."""
-        result = self._extract(tmp_path)
+        result = self._extract(fit)
         assert result["sport"] == "other"
         assert result["sport_raw"] is None
 
-    def test_unknown_sport_gives_other(self, tmp_path):
-        """An unknown FIT sport value gives "other", raw value kept."""
-        result = self._extract(tmp_path, session=("kitesurfing", None))
+    def test_meditation_gives_other(self, fit):
+        """A sport the reference list does not know is "other", name kept."""
+        result = self._extract(fit, session=("meditation", "generic"))
         assert result["sport"] == "other"
-        assert result["sport_raw"] == "kitesurfing"
+        assert result["sport_raw"] == "meditation"
+
+    def test_sport_missing_from_the_profile_gives_other(self, fit):
+        """A sport number unknown to the reader is kept as a number."""
+        result = self._extract(fit, session=(200, None))
+        assert result["sport"] == "other"
+        assert result["sport_raw"] == "200"
 
 
-class TestRequireFitparse:
-    """Tests for the internal _require_fitparse guard."""
+class TestRequireFitReader:
+    """Tests for the internal _require_fit_reader guard."""
 
     def test_raises_when_unavailable(self):
-        """Raises ImportError with install hint when fitparse is missing."""
+        """Raises ImportError with install hint when fitdecode is missing."""
         with (
-            patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", False),
+            patch("cardiolab.sensors_tools.garmin._FITDECODE_AVAILABLE", False),
             pytest.raises(ImportError, match="cardiolab\\[garmin\\]"),
         ):
-            _require_fitparse()
+            _require_fit_reader()
 
     def test_passes_when_available(self):
-        """Does not raise when fitparse is available."""
-        with patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", True):
-            _require_fitparse()  # must not raise
+        """Does not raise when fitdecode is available."""
+        _require_fit_reader()  # must not raise
 
 
 # ======================
@@ -469,34 +360,12 @@ class TestRequireFitparse:
 # ======================
 
 
-def _make_records_fitfile(rows, session=("cycling", "virtual_activity")):
-    """Return a mock FitFile whose records carry the given field dicts."""
-
-    def _record(values):
-        rec = MagicMock()
-        rec.get_value.side_effect = values.get
-        return rec
-
-    def _sport(values):
-        msg = MagicMock()
-        msg.get_value.side_effect = {"sport": values[0], "sub_sport": values[1]}.get
-        return msg
-
-    messages = {
-        "record": [_record(r) for r in rows],
-        "session": [_sport(session)] if session else [],
-    }
-    fitfile = MagicMock()
-    fitfile.get_messages.side_effect = lambda name: iter(messages.get(name, []))
-    return fitfile
-
-
 def _indoor_rows(n=6, hr=True):
     """Indoor-trainer records at 1 Hz: power, cadence, speed, optional HR."""
     rows = []
     for i in range(n):
         row = {
-            "timestamp": _T0 + timedelta(seconds=i),
+            "timestamp": START + timedelta(seconds=i),
             "power": 150 + 10 * i,
             "cadence": 85,
             "speed": 8.0,
@@ -510,117 +379,126 @@ def _indoor_rows(n=6, hr=True):
 class TestParseFitRecords:
     """parse_fit_records() — the per-second samples of any FIT activity."""
 
-    @pytest.fixture(autouse=True)
-    def _fitparse_available(self):
-        with patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", True):
-            yield
+    def _parse(self, fit, rows, session=("cycling", "virtual_activity")):
+        return parse_fit_records(fit(records=rows, session=session))
 
-    def _parse(self, tmp_path, rows, **kwargs):
-        fit_file = tmp_path / "ride.fit"
-        fit_file.write_bytes(b"")
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_records_fitfile(rows, **kwargs)
-            return parse_fit_records(fit_file)
-
-    def test_series_and_time(self, tmp_path):
+    def test_series_and_time(self, fit):
         """One value per record, time in seconds from the first record."""
-        rec = self._parse(tmp_path, _indoor_rows())
+        rec = self._parse(fit, _indoor_rows())
         assert isinstance(rec, FitRecords)
-        assert rec.start == _T0
         assert list(rec.time_sec) == [0, 1, 2, 3, 4, 5]
         assert list(rec.power) == [150, 160, 170, 180, 190, 200]
         assert list(rec.heart_rate) == [120, 121, 122, 123, 124, 125]
+        assert list(rec.cadence) == [85] * 6
         assert rec.duration_sec == 5.0
         assert rec.sport == "cycling"
 
-    def test_heart_rate_zero_is_missing(self, tmp_path):
+    def test_start_in_utc_without_time_zone(self, fit):
+        """The start is the UTC time written in the file, without a time zone."""
+        rec = self._parse(fit, _indoor_rows())
+        assert rec.start == START.replace(tzinfo=None)
+        assert rec.start.tzinfo is None
+
+    def test_heart_rate_zero_is_missing(self, fit):
         """A heart rate of 0 is a drop-out (nan); a power of 0 is kept."""
         rows = _indoor_rows()
         rows[2]["heart_rate"] = 0
         rows[3]["power"] = 0
-        rec = self._parse(tmp_path, rows)
+        rec = self._parse(fit, rows)
         assert np.isnan(rec.heart_rate[2])
         assert rec.power[3] == 0
 
-    def test_missing_field_is_nan(self, tmp_path):
+    def test_missing_field_is_nan(self, fit):
         """Without heart rate (indoor app only): nan series, has() is False."""
-        rec = self._parse(tmp_path, _indoor_rows(hr=False))
+        rec = self._parse(fit, _indoor_rows(hr=False))
         assert not rec.has("heart_rate")
         assert rec.has("power")
         assert np.all(np.isnan(rec.heart_rate))
 
-    def test_enhanced_speed_preferred(self, tmp_path):
-        """enhanced_speed is used when present."""
+    def test_invalid_value_is_nan(self, fit):
+        """A field written as invalid (sensor lost) is nan."""
+        rows = _indoor_rows()
+        rows[1]["power"] = None
+        assert np.isnan(self._parse(fit, rows).power[1])
+
+    def test_speed_in_metres_per_second(self, fit):
+        """Speed (stored in mm/s) is given in m/s."""
+        rows = _indoor_rows()
+        rows[0]["speed"] = 9.25
+        assert self._parse(fit, rows).speed[0] == pytest.approx(9.25)
+
+    def test_enhanced_speed_only(self, fit):
+        """Recent devices write enhanced_speed only: it gives the speed."""
         rows = _indoor_rows()
         for r in rows:
+            del r["speed"]
             r["enhanced_speed"] = 9.5
-        rec = self._parse(tmp_path, rows)
+        rec = self._parse(fit, rows)
         assert np.all(rec.speed == 9.5)
 
-    def test_records_without_timestamp_skipped(self, tmp_path):
+    def test_records_without_timestamp_skipped(self, fit):
         """Records without timestamp are left out."""
         rows = _indoor_rows()
         rows.insert(1, {"power": 999})
-        rec = self._parse(tmp_path, rows)
+        rec = self._parse(fit, rows)
         assert 999 not in rec.power
         assert len(rec.power) == 6
 
-    def test_intensity_for_dfa_thresholds(self, tmp_path):
+    def test_intensity_for_dfa_thresholds(self, fit):
         """intensity() gives (time_sec, values) without missing samples."""
         rows = _indoor_rows()
         del rows[4]["power"]
-        t, v = self._parse(tmp_path, rows).intensity("power")
+        t, v = self._parse(fit, rows).intensity("power")
         assert list(t) == [0, 1, 2, 3, 5]
         assert list(v) == [150, 160, 170, 180, 200]
 
-    def test_intensity_errors(self, tmp_path):
+    def test_intensity_errors(self, fit):
         """Unknown field or field never recorded: ValueError."""
-        rec = self._parse(tmp_path, _indoor_rows(hr=False))
+        rec = self._parse(fit, _indoor_rows(hr=False))
         with pytest.raises(ValueError, match="Unknown"):
             rec.intensity("altitude")
         with pytest.raises(ValueError, match="No heart_rate"):
             rec.intensity("heart_rate")
 
-    def test_no_records_raises(self, tmp_path):
+    def test_no_records_raises(self, fit):
         """A file without timestamped records is refused."""
         with pytest.raises(ValueError, match="No timestamped record"):
-            self._parse(tmp_path, [])
+            self._parse(fit, [])
 
     def test_file_not_found(self, tmp_path):
         """Missing file: FileNotFoundError."""
         with pytest.raises(FileNotFoundError):
             parse_fit_records(tmp_path / "missing.fit")
 
+    def test_beats_and_records_in_one_file(self, fit):
+        """A watch file holds both: each reader finds its own messages."""
+        path = fit(_RR_MS, records=_indoor_rows(), session=("cycling", "road"))
+        assert len(parse_garmin_fit(path)) == len(_RR_MS)
+        assert len(parse_fit_records(path).power) == 6
+
 
 class TestExtractTrainingSessionWithoutHeartRate:
     """extract_training_session_garmin() on indoor files (since 0.6.0)."""
 
-    @pytest.fixture(autouse=True)
-    def _fitparse_available(self):
-        with patch("cardiolab.sensors_tools.garmin._FITPARSE_AVAILABLE", True):
-            yield
+    def _extract(self, fit, rows):
+        return extract_training_session_garmin(
+            fit(records=rows, session=("cycling", "virtual_activity"))
+        )
 
-    def _extract(self, tmp_path, rows):
-        fit_file = tmp_path / "ride.fit"
-        fit_file.write_bytes(b"")
-        with patch("cardiolab.sensors_tools.garmin._fitparse") as mock_fp:
-            mock_fp.FitFile.return_value = _make_records_fitfile(rows)
-            return extract_training_session_garmin(fit_file)
-
-    def test_without_heart_rate(self, tmp_path):
+    def test_without_heart_rate(self, fit):
         """Power only: hr_mean / hr_max are None, the session is still read."""
-        res = self._extract(tmp_path, _indoor_rows(hr=False))
+        res = self._extract(fit, _indoor_rows(hr=False))
         assert res["hr_mean"] is None
         assert res["hr_max"] is None
         assert res["power_mean"] == pytest.approx(175.0)
         assert res["power_max"] == 200.0
         assert res["sport"] == "cycling"
 
-    def test_heart_rate_dropouts_ignored(self, tmp_path):
+    def test_heart_rate_dropouts_ignored(self, fit):
         """Heart rate values of 0 do not lower the mean."""
         rows = _indoor_rows()
         rows[0]["heart_rate"] = 0
-        res = self._extract(tmp_path, rows)
+        res = self._extract(fit, rows)
         assert res["hr_mean"] == pytest.approx(123.0)
 
 
