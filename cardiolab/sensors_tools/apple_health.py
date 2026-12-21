@@ -15,8 +15,11 @@
 
 from __future__ import annotations
 
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from defusedxml import DefusedXmlException
+from defusedxml.ElementTree import ParseError
+from defusedxml.ElementTree import parse as _parse_xml
 
 # Apple Health record type identifiers
 _TYPE_SDNN = "HKQuantityTypeIdentifierHeartRateVariabilitySDNN"
@@ -50,10 +53,14 @@ def parse_apple_health_export(filepath: str | Path) -> list[dict]:
           in bpm, or ``None`` when the record is not a resting-HR measurement.
         * ``"source"`` (:class:`str`) — name of the source device or app.
 
+    The file is read with ``defusedxml``: the DTD of a real export is
+    accepted, but entity declarations and external references are refused,
+    whatever the version of expat (XML bomb, local file read).
+
     Raises:
         FileNotFoundError: If ``filepath`` does not exist.
-        ValueError: If the file cannot be parsed as XML or contains no
-            ``<HealthData>`` root element.
+        ValueError: If the file cannot be parsed as XML, declares entities or
+            external references, or contains no ``<HealthData>`` root element.
 
     """
     filepath = Path(filepath)
@@ -62,8 +69,8 @@ def parse_apple_health_export(filepath: str | Path) -> list[dict]:
         raise FileNotFoundError(filepath)
 
     try:
-        tree = ET.parse(filepath)  # noqa: S314
-    except ET.ParseError as exc:
+        tree = _parse_xml(filepath)
+    except (ParseError, DefusedXmlException) as exc:
         raise ValueError(f"Cannot parse XML file: {filepath.name}") from exc
 
     root = tree.getroot()

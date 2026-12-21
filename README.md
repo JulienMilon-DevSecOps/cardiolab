@@ -58,7 +58,7 @@ or, in a project managed with [uv](https://docs.astral.sh/uv/):
 uv add cardiolab
 ```
 
-The core needs only numpy, scipy and matplotlib. Optional extras add features:
+The core needs only numpy, scipy, matplotlib and defusedxml (safe XML reading). Optional extras add features:
 
 | Extra | Adds | Install |
 |-------|------|---------|
