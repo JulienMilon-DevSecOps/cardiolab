@@ -36,6 +36,16 @@ extension still opens. / Reconnus au contenu : l'extension est ignorée.
 | `garmin_fit` | FIT file (`.FIT` signature in the header): Garmin, training apps | 1 | ✅ start (UTC) |
 
 FIT needs `pip install "cardiolab[garmin]"`; without it, `ImportError` says so.
+
+Values that are not RR intervals are dropped when reading: zero, negative, or above
+10 s (`MAX_RR_MS`, a damaged file). / Les valeurs nulles, négatives ou de plus de 10 s
+sont écartées à la lecture.
+
+**Limit / Limite** (0.15.0): `inspect_recording(path, max_beats=10_000)` raises
+`RecordingTooLongError` as soon as a recording holds more intervals, once the file is read
+and before any analysis — whose cost grows with the number of beats. For an HRV4Training
+export, any day over the limit refuses the file. `None` (default): no limit.
+/ Au-delà de `max_beats`, refus juste après la lecture, avant toute analyse.
 Apple Health is not recognised: use `parse_apple_health_export()`.
 
 ---
@@ -117,3 +127,4 @@ All are `ValueError` subclasses, under `RecordingError`.
 | `UnknownFormatError` | Binary file of another kind, free text, CSV without RR column |
 | `UnreadableFileError` | Empty file, truncated or corrupted FIT, malformed CSV |
 | `NoRRIntervalsError` | Readable but nothing to use: fewer than 2 intervals, HRV4Training export without rows, FIT without beats nor records |
+| `RecordingTooLongError` | More intervals than `max_beats` (0.15.0) |

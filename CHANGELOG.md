@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added — Limit of beats when reading a file (#81)
+
+* `inspect_recording(path, max_beats=None)`: above `max_beats` RR intervals, a recording
+  raises the new `RecordingTooLongError` (a `RecordingError`) once the file is read and
+  before any analysis (type, quality, phases), whose cost grows with the number of beats.
+  Every format; for an HRV4Training export, any day over the limit. `None` keeps the
+  behaviour of 0.14.1.
+* A FIT file of 816 KB with 380,000 beats is refused in about 2 s instead of analysed in
+  about 4 s.
+* No reprocessing needed.
+
 ## [0.14.1] - 2026-12-21
 
 ### Fixed — absurd RR values (#79)
