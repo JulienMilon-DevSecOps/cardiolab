@@ -237,6 +237,16 @@ class TestEdgeCases:
         assert one.passes == 1
         assert three.n_corrected >= one.n_corrected
 
+    @pytest.mark.parametrize("huge", [1e17, 1e43, 1e300])
+    def test_huge_value_does_not_raise(self, huge):
+        """A huge value (damaged file) breaks no spline: linear values are used."""
+        rr = _clean(seed=12)
+        rr[200] = huge
+        rr[100] *= 1.45  # a beat to interpolate after the huge value's neighbours
+        corrected, _, report = correct_artifacts(rr)
+        assert report.n_corrected > 0
+        assert np.all(np.isfinite(corrected))
+
 
 @pytest.mark.unit
 class TestReport:

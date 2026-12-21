@@ -14,6 +14,7 @@ import pytest
 from cardiolab.sensors_tools import inspect_recording
 from cardiolab.sensors_tools.inspect import (
     MAX_RESTING_SEC,
+    MAX_RR_MS,
     RECORDING_FORMATS,
     RECORDING_TYPES,
     NoRRIntervalsError,
@@ -177,6 +178,25 @@ class TestRRText:
         """One interval is not a recording."""
         with pytest.raises(NoRRIntervalsError):
             inspect_recording(_write_lines(tmp_path / "r.txt", [800]))
+
+    def test_absurd_values_dropped(self, tmp_path):
+        """Values above MAX_RR_MS, zero or negative are not RR intervals."""
+        values = _rr(1000, 300)
+        n = len(values)
+        values[100:100] = ["1e43", MAX_RR_MS + 1, 0, -800]
+        (rec,) = inspect_recording(_write_lines(tmp_path / "r.txt", values)).recordings
+        assert rec.n_beats == n
+        assert rec.rr.intervals.max() <= MAX_RR_MS
+
+    def test_long_artefact_kept(self, tmp_path):
+        """A 2.5-s interval (missed beats) is kept for artefact correction."""
+        values = _rr(1000, 300)
+        values[100] = 2500.0
+        (rec,) = inspect_recording(_write_lines(tmp_path / "r.txt", values)).recordings
+        assert 2500.0 in rec.rr.intervals
+        corrected, report = rec.rr.correct_artifacts()
+        assert report.n_corrected >= 1
+        assert corrected.intervals.max() < 2500.0
 
 
 # ======================
