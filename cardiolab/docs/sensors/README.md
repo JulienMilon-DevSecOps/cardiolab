@@ -76,7 +76,7 @@ from cardiolab.sensors_tools import extract_hrv_samples
 samples = extract_hrv_samples("datasets/raw/apple_health/export.xml")
 # samples[0] → {"date": ..., "sdnn": float, "rmssd": None}
 
-# Garmin FIT — requires fitparse / nécessite fitparse
+# Garmin FIT — requires fitdecode / nécessite fitdecode
 # pip install cardiolab[garmin]
 from cardiolab.sensors_tools import parse_garmin_fit
 rr, report = parse_garmin_fit("datasets/raw/garmin/activity.fit").correct_artifacts()
