@@ -316,7 +316,9 @@ def _apply_corrections(
         if good.sum() >= 2:
             t = np.cumsum(out)
             values = np.interp(t[idx], t[good], out[good])  # edges: nearest value
-            if good.sum() >= 4:
+            # The spline needs strictly increasing times: a huge value makes the
+            # cumulative sum lose the following ones, linear values are kept then.
+            if good.sum() >= 4 and np.all(np.diff(t[good]) > 0):
                 spline = CubicSpline(t[good], out[good], extrapolate=False)
                 cubic = spline(t[idx])
                 values = np.where(np.isnan(cubic), values, cubic)

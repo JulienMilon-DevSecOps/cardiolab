@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed — absurd RR values (#79)
+
+* `inspect_recording` drops values above `MAX_RR_MS` (10 000 ms), as it already dropped
+  zero and negative ones: ten seconds never separate two beats, such a value is a damaged
+  file. Values between 2 000 and 10 000 ms are kept for artefact correction.
+* `correct_artifacts` no longer raises `ValueError` when a huge value makes the cumulative
+  time lose precision: it keeps the linear interpolation instead of the cubic spline. Series
+  without such values give the same results.
+* No reprocessing needed.
+
 ## [0.14.0] - 2026-12-21
 
 ### Changed — FIT files read with fitdecode (#78)

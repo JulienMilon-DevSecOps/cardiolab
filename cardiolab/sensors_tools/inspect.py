@@ -52,6 +52,15 @@ RECORDING_FORMATS = ("rr_text", "rr_csv", "hrv4training_csv", "garmin_fit")
 RECORDING_TYPES = ("resting", "orthostatic", "workout", "unknown")
 """Types :func:`inspect_recording` can suggest."""
 
+MAX_RR_MS = 10_000.0
+"""Longest value (ms) read as an RR interval; longer ones are dropped.
+
+Ten seconds never separate two heart beats: such a value is a damaged file,
+not an artefact to correct. Values between 2 000 and 10 000 ms are kept, as
+artefact correction handles them (a missed beat doubles an interval). Values
+of zero or below are dropped as well.
+"""
+
 MIN_RESTING_SEC = 60.0
 """Shortest recording suggested as resting (HRV4Training records 1 min)."""
 
@@ -462,9 +471,9 @@ def _rr_recording(path: Path, values: list[float]) -> Recording:
 
 
 def _rr_or_none(values: list[float]) -> RRSeries | None:
-    """RR series of the positive values, ``None`` below 2 intervals."""
-    positive = [v for v in values if v > 0]
-    return RRSeries(positive) if len(positive) >= 2 else None
+    """RR series of the values in ``(0, MAX_RR_MS]``, ``None`` below 2 intervals."""
+    kept = [v for v in values if 0 < v <= MAX_RR_MS]
+    return RRSeries(kept) if len(kept) >= 2 else None
 
 
 def _orthostatic(rr: RRSeries) -> tuple[str, str] | None:
