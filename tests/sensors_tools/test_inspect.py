@@ -20,6 +20,7 @@ from cardiolab.sensors_tools.inspect import (
     NoRRIntervalsError,
     RecordingError,
     RecordingInfo,
+    RecordingTooLongError,
     UnknownFormatError,
     UnreadableFileError,
     suggest_type,
@@ -540,3 +541,87 @@ class TestSuggestType:
             "hrv4training_csv",
             "garmin_fit",
         }
+
+
+# ======================
+# MAX BEATS
+# ======================
+
+
+class TestMaxBeats:
+    """``max_beats``: refused once read, before any analysis (0.15.0)."""
+
+    @pytest.fixture
+    def no_analysis(self, monkeypatch):
+        """Fail if the type or the quality is computed."""
+        from cardiolab.sensors_tools import inspect as module
+
+        def never(*_args, **_kwargs):
+            raise AssertionError("analysed")
+
+        monkeypatch.setattr(module, "suggest_type", never)
+        monkeypatch.setattr(module, "signal_quality", never)
+
+    def test_text_over_the_limit(self, tmp_path, no_analysis):
+        """RR text: refused, not analysed."""
+        path = _write_lines(tmp_path / "r.txt", [800] * 101)
+        with pytest.raises(
+            RecordingTooLongError, match="101 RR intervals, more than 100"
+        ):
+            inspect_recording(path, max_beats=100)
+
+    def test_csv_over_the_limit(self, tmp_path, no_analysis):
+        """RR CSV: the same."""
+        path = tmp_path / "rr.csv"
+        path.write_text("time,rr\n" + "\n".join(f"{i},800" for i in range(101)))
+        with pytest.raises(RecordingTooLongError):
+            inspect_recording(path, max_beats=100)
+
+    def test_fit_over_the_limit(self, fit_path, no_analysis):
+        """FIT activity: the same, once the file is read."""
+        fit_path.write_bytes(fit_file([800] * 101))
+        with pytest.raises(RecordingTooLongError):
+            inspect_recording(fit_path, max_beats=100)
+
+    def test_hrv4training_one_day_over(self, tmp_path):
+        """HRV4Training: one day over the limit refuses the file."""
+        path = tmp_path / "hrv4t.csv"
+        rows = [
+            f"2026-12-0{d},60,{';'.join(['800'] * n)}" for d, n in ((8, 50), (9, 101))
+        ]
+        path.write_text("date,rMSSD,RR intervals\n" + "\n".join(rows) + "\n")
+        with pytest.raises(RecordingTooLongError):
+            inspect_recording(path, max_beats=100)
+
+    def test_limit_included(self, tmp_path):
+        """Exactly ``max_beats``: read and analysed as usual."""
+        values = _rr(1000, 300)
+        path = _write_lines(tmp_path / "r.txt", values)
+        info = inspect_recording(path, max_beats=len(values))
+        assert info.recordings[0].n_beats == len(values)
+        assert info.suggested_type == "resting"
+
+    def test_dropped_values_not_counted(self, tmp_path):
+        """Only the values kept as RR intervals count."""
+        values = _rr(1000, 300)
+        path = _write_lines(tmp_path / "r.txt", [*values, 0, -1, "1e43"])
+        assert inspect_recording(path, max_beats=len(values)).recordings[
+            0
+        ].n_beats == len(values)
+
+    def test_no_limit_by_default(self, tmp_path):
+        """``None``: as before 0.15.0."""
+        path = _write_lines(tmp_path / "r.txt", _rr(1000, 300))
+        assert inspect_recording(path).recordings[0].n_beats > 100
+
+    @pytest.mark.parametrize("value", [0, -5])
+    def test_invalid_limit(self, tmp_path, value):
+        """A limit below 1 is a programming error."""
+        with pytest.raises(ValueError, match="max_beats"):
+            inspect_recording(
+                _write_lines(tmp_path / "r.txt", [800, 810]), max_beats=value
+            )
+
+    def test_is_a_recording_error(self):
+        """Caught with the other errors of the reader."""
+        assert issubclass(RecordingTooLongError, RecordingError)

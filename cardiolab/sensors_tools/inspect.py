@@ -134,6 +134,10 @@ class NoRRIntervalsError(RecordingError):
     """The file is readable but holds no usable recording."""
 
 
+class RecordingTooLongError(RecordingError):
+    """A recording has more beats than ``max_beats`` (added in 0.15.0)."""
+
+
 # ======================
 # RESULT
 # ======================
@@ -200,7 +204,7 @@ class RecordingInfo:
 # ======================
 
 
-def inspect_recording(path: str | Path) -> RecordingInfo:
+def inspect_recording(path: str | Path, max_beats: int | None = None) -> RecordingInfo:
     """Recognise a recording file and suggest its type.
 
     The format is recognised from the content (see :data:`RECORDING_FORMATS`);
@@ -209,6 +213,10 @@ def inspect_recording(path: str | Path) -> RecordingInfo:
 
     Args:
         path: Path to the file.
+        max_beats: Most RR intervals a recording may hold, counted once the
+            file is read and before any analysis (type, quality, phases),
+            whose cost grows with the number of beats. ``None`` (default):
+            no limit. Added in 0.15.0.
 
     Returns:
         The format, the recordings found and the suggested type.
@@ -219,10 +227,15 @@ def inspect_recording(path: str | Path) -> RecordingInfo:
             (binary file, CSV without RR column, free text…).
         UnreadableFileError: If the file is empty, truncated or corrupted.
         NoRRIntervalsError: If the file holds no usable recording.
+        RecordingTooLongError: If a recording has more than ``max_beats``
+            RR intervals (an HRV4Training export: any of its days).
+        ValueError: If ``max_beats`` is below 1.
         ImportError: For a FIT file when ``fitdecode`` is not installed
             (``pip install cardiolab[garmin]``).
 
     """
+    if max_beats is not None and max_beats < 1:
+        raise ValueError(f"max_beats must be at least 1, got {max_beats}")
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(path)
@@ -232,10 +245,10 @@ def inspect_recording(path: str | Path) -> RecordingInfo:
         raise UnreadableFileError(f"{path.name} is empty")
 
     if len(data) >= 12 and data[8:12] == _FIT_SIGNATURE:
-        recordings = [_inspect_fit(path)]
+        recordings = [_inspect_fit(path, max_beats)]
         fmt = "garmin_fit"
     else:
-        fmt, recordings = _inspect_text(path, data)
+        fmt, recordings = _inspect_text(path, data, max_beats)
 
     suggested, reason = _overall_type(recordings)
     return RecordingInfo(
@@ -320,7 +333,7 @@ def suggest_type(rr: RRSeries) -> tuple[str, str]:
 # ======================
 
 
-def _inspect_fit(path: Path) -> Recording:
+def _inspect_fit(path: Path, max_beats: int | None) -> Recording:
     """Read a FIT activity: beat intervals, per-second records and sport."""
     try:
         content = _garmin._read_fit(path)
@@ -330,7 +343,7 @@ def _inspect_fit(path: Path) -> Recording:
     sport_raw, sub_sport_raw = content.sport, content.sub_sport
 
     has_activity = records is not None
-    rr = _rr_or_none(intervals)
+    rr = _rr_or_none(intervals, max_beats, path)
     if rr is None and not has_activity:
         raise NoRRIntervalsError(
             f"{path.name}: FIT file without beat intervals nor activity records"
@@ -361,7 +374,9 @@ def _inspect_fit(path: Path) -> Recording:
     )
 
 
-def _inspect_text(path: Path, data: bytes) -> tuple[str, list[Recording]]:
+def _inspect_text(
+    path: Path, data: bytes, max_beats: int | None
+) -> tuple[str, list[Recording]]:
     """Recognise and read a text file: RR text, RR CSV or HRV4Training."""
     if b"\x00" in data[:_TEXT_SAMPLE_BYTES]:
         raise UnknownFormatError(f"{path.name} is a binary file of an unknown format")
@@ -373,7 +388,7 @@ def _inspect_text(path: Path, data: bytes) -> tuple[str, list[Recording]]:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     header = lines[0]
     if _is_number(header) or not any(d in header for d in _CSV_DELIMITERS):
-        return "rr_text", [_read_rr_text(path, lines)]
+        return "rr_text", [_read_rr_text(path, lines, max_beats)]
 
     delimiter = _sniff_delimiter(header)
     columns = {
@@ -382,27 +397,29 @@ def _inspect_text(path: Path, data: bytes) -> tuple[str, list[Recording]]:
     if "date" in columns and any(
         k in columns for k in ("rmssd", "rr intervals", "rr_intervals")
     ):
-        return "hrv4training_csv", _read_hrv4training(path)
+        return "hrv4training_csv", _read_hrv4training(path, max_beats)
     rr_column = next((columns[k] for k in columns if "rr" in k), None)
     if rr_column is None:
         raise UnknownFormatError(
             f"{path.name}: CSV without an RR column "
             f"(columns: {', '.join(columns.values())})"
         )
-    return "rr_csv", [_read_rr_csv(path, text, delimiter, rr_column)]
+    return "rr_csv", [_read_rr_csv(path, text, delimiter, rr_column, max_beats)]
 
 
-def _read_rr_text(path: Path, lines: list[str]) -> Recording:
+def _read_rr_text(path: Path, lines: list[str], max_beats: int | None) -> Recording:
     """One RR interval per line; a header line is allowed."""
     values = [float(line) for line in lines if _is_number(line)]
     if not values or len(values) < _MIN_NUMERIC_SHARE * len(lines) - 1:
         raise UnknownFormatError(
             f"{path.name} is a text file but not a list of RR intervals"
         )
-    return _rr_recording(path, values)
+    return _rr_recording(path, values, max_beats)
 
 
-def _read_rr_csv(path: Path, text: str, delimiter: str, rr_column: str) -> Recording:
+def _read_rr_csv(
+    path: Path, text: str, delimiter: str, rr_column: str, max_beats: int | None
+) -> Recording:
     """RR column of a CSV (Polar or Garmin export); invalid rows skipped."""
     values: list[float] = []
     try:
@@ -412,10 +429,10 @@ def _read_rr_csv(path: Path, text: str, delimiter: str, rr_column: str) -> Recor
                 values.append(float(value))
     except csv.Error as exc:
         raise UnreadableFileError(f"{path.name}: malformed CSV: {exc}") from exc
-    return _rr_recording(path, values)
+    return _rr_recording(path, values, max_beats)
 
 
-def _read_hrv4training(path: Path) -> list[Recording]:
+def _read_hrv4training(path: Path, max_beats: int | None) -> list[Recording]:
     """One recording per day; days without RR intervals are kept and flagged."""
     try:
         entries = parse_hrv4training_csv(path)
@@ -426,7 +443,7 @@ def _read_hrv4training(path: Path) -> list[Recording]:
 
     recordings = []
     for entry in entries:
-        rr = _rr_or_none(entry["rr_intervals"] or [])
+        rr = _rr_or_none(entry["rr_intervals"] or [], max_beats, path)
         if rr is None:
             suggested, reason = (
                 "unknown",
@@ -453,9 +470,9 @@ def _read_hrv4training(path: Path) -> list[Recording]:
 # ======================
 
 
-def _rr_recording(path: Path, values: list[float]) -> Recording:
+def _rr_recording(path: Path, values: list[float], max_beats: int | None) -> Recording:
     """Build the recording of an RR text or CSV file, which gives no date."""
-    rr = _rr_or_none(values)
+    rr = _rr_or_none(values, max_beats, path)
     if rr is None:
         raise NoRRIntervalsError(f"{path.name}: fewer than 2 valid RR intervals")
     suggested, reason = suggest_type(rr)
@@ -470,9 +487,21 @@ def _rr_recording(path: Path, values: list[float]) -> Recording:
     )
 
 
-def _rr_or_none(values: list[float]) -> RRSeries | None:
-    """RR series of the values in ``(0, MAX_RR_MS]``, ``None`` below 2 intervals."""
+def _rr_or_none(
+    values: list[float], max_beats: int | None = None, path: Path | None = None
+) -> RRSeries | None:
+    """RR series of the values in ``(0, MAX_RR_MS]``, ``None`` below 2 intervals.
+
+    Raises:
+        RecordingTooLongError: More than ``max_beats`` intervals kept.
+
+    """
     kept = [v for v in values if 0 < v <= MAX_RR_MS]
+    if max_beats is not None and len(kept) > max_beats:
+        name = f"{path.name}: " if path is not None else ""
+        raise RecordingTooLongError(
+            f"{name}{len(kept)} RR intervals, more than {max_beats}"
+        )
     return RRSeries(kept) if len(kept) >= 2 else None
 
 
