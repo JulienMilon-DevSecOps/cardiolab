@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "cardiolab"
 version = "0.15.0"
 description = "HRV analysis toolkit — scientific core of the cardioanalysis platform"
-authors = [{name = "Julien MILON", email = "julienmilon.devsecops@gmail.com"}]
+authors = [{name = "Julien MILON", email = "contact@cardioanalysis.fr"}]
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENCE"]
