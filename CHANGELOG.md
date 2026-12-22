@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — CI
 
-* Shared pipeline 1.1.0 (`python-package@1.1.0`): secret detection now comes from
+* Shared pipeline 1.1.1 (`python-package@1.1.1`): secret detection now comes from
   `pipeline-commune-centralisee`. Same jobs, same inputs, no change in behaviour.
 
 ### Security — Dependency scan
