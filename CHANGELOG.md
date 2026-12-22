@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * The author of the package gives `contact@cardioanalysis.fr`, also on PyPI from the next
   release.
 
+### Security — Dependency scan
+
+* The dependency scan of the CI is blocking again (shared pipeline 1.0.1).
+  `.pip-audit-ignore` accepts GHSA-rr9w-vmjp-9cg9 (Pillow, `ImageMath`), published on
+  2026-12-22 with no fixed version: Pillow comes with matplotlib, and
+  `cardiolab.visualization` never opens an image nor calls `ImageMath`.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added — Limit of beats when reading a file (#81)
