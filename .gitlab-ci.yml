@@ -1,5 +1,5 @@
 include:
-  - component: $CI_SERVER_FQDN/project-jmilon-devsecops/ci-cd/pipeline-python-centralisee/python-package@1.0.1
+  - component: $CI_SERVER_FQDN/project-jmilon-devsecops/ci-cd/pipeline-python-centralisee/python-package@1.1.0
     inputs:
       python_version: "3.13"
       # Dépendances installées par `uv sync --frozen` depuis uv.lock (groupe dev inclus :

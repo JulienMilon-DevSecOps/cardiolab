@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * The author of the package gives `contact@cardioanalysis.fr`, also on PyPI from the next
   release.
 
+### Changed — CI
+
+* Shared pipeline 1.1.0 (`python-package@1.1.0`): secret detection now comes from
+  `pipeline-commune-centralisee`. Same jobs, same inputs, no change in behaviour.
+
 ### Security — Dependency scan
 
 * The dependency scan of the CI is blocking again (shared pipeline 1.0.1).
