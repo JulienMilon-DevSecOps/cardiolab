@@ -9,6 +9,7 @@ import pytest
 
 from cardiolab.analytics.baseline import Baseline
 from cardiolab.analytics.scoring import (
+    READINESS_ZONES,
     coherence_score_100,
     drift_score,
     hrr_score,
@@ -18,6 +19,7 @@ from cardiolab.analytics.scoring import (
     readiness_score_multi,
     readiness_score_nonlinear,
     readiness_score_oura,
+    readiness_zone,
     vo2max_score,
 )
 from cardiolab.protocols.resting import HRVFeatures
@@ -1077,3 +1079,45 @@ class TestCoherenceScore100ZoneBoundaries:
     def test_low_zone_below_30_pct(self):
         """Coherence ≤ 30 % maps to score ≤ 16 (low zone)."""
         assert coherence_score_100(30.0) <= 16.2
+
+
+class TestReadinessZone:
+    """Tests for readiness_zone() and READINESS_ZONES."""
+
+    @pytest.mark.parametrize(
+        ("score", "zone"),
+        [
+            (100, "excellent_recovery"),
+            (65, "excellent_recovery"),
+            (64.9, "good_recovery"),
+            (55, "good_recovery"),
+            (54.9, "normal"),
+            (50, "normal"),
+            (45, "normal"),
+            (44.9, "light_fatigue"),
+            (35, "light_fatigue"),
+            (34.9, "high_fatigue"),
+            (0, "high_fatigue"),
+        ],
+    )
+    def test_bounds(self, score: float, zone: str) -> None:
+        """Lower bounds are inclusive and the score is not rounded."""
+        assert readiness_zone(score) == zone
+
+    @pytest.mark.parametrize("score", [None, float("nan"), np.nan])
+    def test_no_score(self, score: float | None) -> None:
+        """No score gives no zone."""
+        assert readiness_zone(score) is None
+
+    def test_neutral_score_is_normal(self, normal_hrv_features) -> None:
+        """The neutral score of both readiness functions is in the normal zone."""
+        empty = Baseline()
+        for function in (readiness_score_multi, orthostatic_readiness_score):
+            assert readiness_zone(function(normal_hrv_features, empty)) == "normal"
+
+    def test_public_export(self) -> None:
+        """Function and bounds are available from the package root."""
+        import cardiolab
+
+        assert cardiolab.readiness_zone is readiness_zone
+        assert cardiolab.READINESS_ZONES is READINESS_ZONES
