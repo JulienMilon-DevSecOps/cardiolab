@@ -58,11 +58,14 @@ __author__ = "Julien MILON"
 from cardiolab.analytics.anomaly import detect_rmssd_anomaly
 from cardiolab.analytics.baseline import Baseline
 from cardiolab.analytics.scoring import (
+    READINESS_WEIGHTS,
     READINESS_ZONES,
+    ReadinessComponents,
     coherence_score_100,
     drift_score,
     hrr_score,
     orthostatic_score,
+    readiness_components,
     readiness_score_composite,
     readiness_score_multi,
     readiness_score_nonlinear,
@@ -136,6 +139,9 @@ __all__ = [
     "readiness_score_multi",
     "readiness_score_nonlinear",
     "readiness_score_composite",
+    "readiness_components",
+    "ReadinessComponents",
+    "READINESS_WEIGHTS",
     "READINESS_ZONES",
     "readiness_zone",
     # ── Analytics — protocol scores (absolute thresholds)

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — Components of the readiness score (#87)
+
+* `readiness_components(current, baseline)` returns a `ReadinessComponents`: `ln_rmssd`,
+  `resting_hr`, `trend`, `dfa_alpha1` (0–100 each), their total `score`, and `to_dict()`.
+  Also for the supine phase of the orthostatic test.
+* `READINESS_WEIGHTS`: the weights of the components, public.
+* `readiness_score_multi()` uses this function: the detail always matches the total.
+  Scores are identical to 0.15.0, no reprocessing needed.
+
 ### Added — Personal norm in `Baseline` (#86)
 
 * `Baseline.std_rmssd()`: sample standard deviation of RMSSD over the window; `None` with
