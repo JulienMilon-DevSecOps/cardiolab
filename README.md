@@ -175,7 +175,8 @@ The other protocols follow the same pattern: one function, one result dataclass 
   today's recording with your previous 28 days: lnRMSSD 45 %, resting heart rate 25 %,
   7-day trend 20 %, DFA α1 10 %. It stays at 50 until about a week of history exists
   (two weeks for the trend component). `readiness_zone()` names its zone, from
-  `high_fatigue` (< 35) to `excellent_recovery` (≥ 65).
+  `high_fatigue` (< 35) to `excellent_recovery` (≥ 65); `readiness_components()` gives its
+  four components.
   → [`docs/analytics/monitoring.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/docs/analytics/monitoring.md)
 * **Personal norm** — mean and standard deviation of RMSSD, mean lnRMSSD and resting heart
   rate over your last sessions, poor recordings left out: `Baseline`.

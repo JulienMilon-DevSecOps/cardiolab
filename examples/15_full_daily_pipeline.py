@@ -29,9 +29,11 @@ from datetime import timedelta
 import numpy as np
 
 from cardiolab import (
+    READINESS_WEIGHTS,
     Baseline,
     RRSeries,
     detect_rmssd_anomaly,
+    readiness_components,
     readiness_score_composite,
     readiness_score_multi,
     readiness_zone,
@@ -99,6 +101,9 @@ score_multi = readiness_score_multi(today_features, baseline)
 score_comp = readiness_score_composite(today_features, baseline)
 
 print(f"  Multi-factor    : {score_multi:.1f} / 100")
+components = readiness_components(today_features, baseline)
+for name, weight in READINESS_WEIGHTS.items():
+    print(f"    {name:<13} : {getattr(components, name):5.1f}  (weight {weight:.0%})")
 print(f"  Composite       : {score_comp:.1f} / 100")
 
 readiness_label = {

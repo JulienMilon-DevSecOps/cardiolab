@@ -157,6 +157,28 @@ trend = 50                                  if |x| ≤ 1  (normal fluctuation)
 Neutral (50) with less than 14 days since the first measurement, or when either
 week has fewer than 3 measurements.
 
+### Detail of the score — `readiness_components()`
+
+Added in v0.16.0. The four components and their total, from the same calculation as
+`readiness_score_multi()`:
+
+```python
+from cardiolab import READINESS_WEIGHTS, readiness_components
+
+detail = readiness_components(today, baseline)
+detail.ln_rmssd, detail.resting_hr, detail.trend, detail.dfa_alpha1   # 0–100 each
+detail.score                 # the readiness score
+detail.to_dict()             # JSON-serialisable
+READINESS_WEIGHTS            # {'ln_rmssd': 0.45, 'resting_hr': 0.25, 'trend': 0.2, 'dfa_alpha1': 0.1}
+```
+
+- Each value is a **score**, not a measurement: `resting_hr=73` is a heart rate lower than
+  usual, not 73 bpm.
+- 50 means « as usual » **or** « not enough history »: the result does not tell which.
+- `baseline` may hold the full history: sessions after the day of `today` have no effect.
+- For an orthostatic test, pass the supine phase and the baseline of the supine phases.
+- Nothing is stored: the components are computed again from the stored metrics.
+
 ### Zones of the score — `readiness_zone()`
 
 ```python
