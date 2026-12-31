@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — Zones of the readiness score (#85)
+
+* `readiness_zone(score)` names the zone of a readiness score: `excellent_recovery` (≥ 65),
+  `good_recovery` (≥ 55), `normal` (≥ 45), `light_fatigue` (≥ 35), `high_fatigue` below;
+  `None` without a score. The bounds are public: `READINESS_ZONES`.
+
+### Changed — One definition of the readiness zones (#85)
+
+* Charts: `plot_resting_evolution`, `plot_resting_evolution_rolling` (four bands at
+  40/60/80), `plot_readiness_evolution` and the score bar of `plot_resting_mini` (three
+  levels at 33/66) use the five zones. A score of 50, the usual state, no longer reads as
+  « moderate fatigue ». Zone names are written in the right margin.
+* `plot_score_evolution`, generic for all protocols, keeps its three levels.
+* **Codes renamed** in the `readiness_label` column of the orthostatic tables:
+  `slight_fatigue` → `light_fatigue`, `excellent` → `excellent_recovery`. Same for the label
+  keys `readiness_label_*`.
+* **Label keys removed**: `zone_score_very_good`, `zone_score_normal`,
+  `zone_score_moderate_fatigue`, `zone_score_fatigued`; use `readiness_label_<zone>`.
+* Examples 03, 10 and 15 use the five zones; figures of example 10 redrawn from the sample
+  recordings.
+* No score changes: no migration, no reprocessing needed.
+
+### Fixed — Orthostatic tables (#85)
+
+* A session without a stored readiness score (`nan`) was labelled `excellent`; it now
+  shows `n/a`.
+
 ### Changed — Contact address
 
 * The author of the package gives `contact@cardioanalysis.fr`, also on PyPI from the next

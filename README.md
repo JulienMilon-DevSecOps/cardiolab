@@ -174,7 +174,8 @@ The other protocols follow the same pattern: one function, one result dataclass 
 * **Readiness score** (0–100, 50 = your usual state) — `readiness_score_multi()` compares
   today's recording with your previous 28 days: lnRMSSD 45 %, resting heart rate 25 %,
   7-day trend 20 %, DFA α1 10 %. It stays at 50 until about a week of history exists
-  (two weeks for the trend component).
+  (two weeks for the trend component). `readiness_zone()` names its zone, from
+  `high_fatigue` (< 35) to `excellent_recovery` (≥ 65).
   → [`docs/analytics/monitoring.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/docs/analytics/monitoring.md)
 * **Training adaptation** — 7-day rolling lnRMSSD, its coefficient of variation and the
   smallest worthwhile change (Plews, Buchheit): `monitoring_series()`.

@@ -253,10 +253,16 @@ A two-panel stacked figure covering an entire session history.
 
 | Band | Colour | Meaning |
 |---|---|---|
-| 80 – 100 | Light green | Very good recovery — full training load acceptable |
-| 60 – 80 | Light yellow | Normal recovery |
-| 40 – 60 | Light orange | Moderate fatigue — consider reduced intensity |
-| 0 – 40 | Light red | Fatigued — prioritise rest or active recovery |
+| 65 – 100 | Green | Excellent recovery — full training load acceptable |
+| 55 – 65 | Light green | Good recovery — planned session, even a demanding one |
+| 45 – 55 | Light yellow | Normal — the athlete's usual state |
+| 35 – 45 | Light orange | Light fatigue — consider reduced intensity |
+| 0 – 35 | Light red | High fatigue — prioritise rest or active recovery |
+
+These are the zones of `readiness_zone()`
+([details](../analytics/monitoring.md#zones-of-the-score--readiness_zone)), shared by every
+chart of the readiness score and named in the right margin (changed in v0.16.0: four bands
+at 40/60/80, where the usual state, 50, read as « moderate fatigue »).
 
 ### How to read it
 
@@ -1188,14 +1194,16 @@ absolute colours.
 | Dark line + coloured dots | Daily readiness score (0–100) |
 | Blue dashed line | 3-session rolling mean |
 | Blue band | ±10 % rolling band around the mean |
-| Green background | Good zone (66–100) |
-| Yellow background | Moderate zone (33–66) |
-| Red background | Low zone (0–33) |
+| Coloured backgrounds | The five readiness zones (see §6) |
 
 ### How to read it
 
-**Score thresholds**: ≥ 66 = ready to train hard; 33–66 = moderate load only;
-< 33 = prioritise recovery.
+**Score zones**: 50 is the usual state; ≥ 55 = good to excellent recovery;
+35–45 = light fatigue; < 35 = prioritise recovery.
+
+`plot_score_evolution`, the generic chart for any protocol, keeps three levels at 33 and
+66: the readiness zones are centred on the athlete's usual state and do not apply to
+scores based on absolute thresholds.
 
 **Rolling band**: smooths day-to-day variability.  A band that drifts downward
 over multiple sessions signals accumulated fatigue even if individual days vary.
@@ -1204,7 +1212,7 @@ over multiple sessions signals accumulated fatigue even if individual days vary.
 
 | Observation | Interpretation |
 |---|---|
-| Score consistently in green zone | Good recovery between sessions |
+| Score consistently in the green zones | Good recovery between sessions |
 | Score oscillating between red and green | Training load too high — insufficient recovery time |
 | Rolling mean slowly declining | Overreaching — consider a deload week |
 | Single red session surrounded by green | Transient stress — monitor next session before adjusting |

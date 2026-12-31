@@ -34,6 +34,7 @@ from cardiolab import (
     detect_rmssd_anomaly,
     readiness_score_composite,
     readiness_score_multi,
+    readiness_zone,
     resting_hrv,
     trend_rmssd,
 )
@@ -100,14 +101,13 @@ score_comp = readiness_score_composite(today_features, baseline)
 print(f"  Multi-factor    : {score_multi:.1f} / 100")
 print(f"  Composite       : {score_comp:.1f} / 100")
 
-if score_multi >= 80:
-    readiness_label = "Very well recovered — train hard"
-elif score_multi >= 60:
-    readiness_label = "Normal recovery — moderate session OK"
-elif score_multi >= 40:
-    readiness_label = "Mild fatigue — reduce intensity"
-else:
-    readiness_label = "High fatigue — rest or light activity"
+readiness_label = {
+    "excellent_recovery": "Excellent recovery — train hard",
+    "good_recovery": "Good recovery — planned session, even a demanding one",
+    "normal": "Usual state — planned session",
+    "light_fatigue": "Light fatigue — reduce intensity",
+    "high_fatigue": "High fatigue — rest or light activity",
+}[readiness_zone(score_multi)]
 print(f"  Interpretation  : {readiness_label}")
 
 

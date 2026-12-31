@@ -35,8 +35,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from cardiolab.analytics.baseline import Baseline
-from cardiolab.analytics.scoring import readiness_score_multi
+from cardiolab.analytics.scoring import READINESS_ZONES, readiness_score_multi
 from cardiolab.datasets import list_samples, load_sample
+from cardiolab.labels import LABELS_EN
 from cardiolab.protocols.resting import HRVFeatures, resting_hrv
 from cardiolab.sensors_tools import parse_rr_file
 from cardiolab.signals.rr import RRSeries
@@ -175,30 +176,14 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(12, 4))
     ax.plot(dates, scores, marker="o", color="#27ae60", linewidth=1.5)
     ax.fill_between(dates, scores, alpha=0.12, color="#27ae60")
-    ax.axhline(
-        80,
-        color="#2980b9",
-        linewidth=0.8,
-        linestyle=":",
-        alpha=0.7,
-        label="Good recovery (80)",
-    )
-    ax.axhline(
-        60,
-        color="#f39c12",
-        linewidth=0.8,
-        linestyle=":",
-        alpha=0.7,
-        label="Normal (60)",
-    )
-    ax.axhline(
-        40,
-        color="#e74c3c",
-        linewidth=0.8,
-        linestyle=":",
-        alpha=0.7,
-        label="Fatigue threshold (40)",
-    )
+    for bound, zone in READINESS_ZONES:
+        ax.axhline(
+            bound,
+            color="#95a5a6",
+            linewidth=0.8,
+            linestyle=":",
+            label=f"{LABELS_EN[f'readiness_label_{zone}']} (≥ {bound:.0f})",
+        )
     ax.set_title("Readiness Score Evolution", fontsize=12, fontweight="bold")
     ax.set_ylabel("Score (0 – 100)")
     ax.set_ylim(0, 105)
