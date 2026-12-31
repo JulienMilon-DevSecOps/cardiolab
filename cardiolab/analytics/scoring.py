@@ -19,6 +19,9 @@ All resting scores are normalised to [0, 100]:
     * > 50 = above baseline → positive recovery signal.
     * < 50 = below baseline → possible fatigue or stress.
 
+:func:`readiness_zone` names the zone of a readiness score, on five levels
+centred on 50 (:data:`READINESS_ZONES`).
+
 **Protocol-specific scores (absolute thresholds) — scientific references**
 
 The following functions score other protocols against published clinical
@@ -268,6 +271,52 @@ def readiness_score_composite(
     score = (w_multi * score_m + w_nonlinear * score_nl) / total
 
     return float(np.clip(score, 0.0, 100.0))
+
+
+# ======================
+# READINESS ZONES
+# ======================
+
+READINESS_ZONES: tuple[tuple[float, str], ...] = (
+    (65.0, "excellent_recovery"),
+    (55.0, "good_recovery"),
+    (45.0, "normal"),
+    (35.0, "light_fatigue"),
+)
+"""Inclusive lower bounds of the readiness zones (``high_fatigue`` below 35).
+
+The zones are centred on 50, the athlete's usual state. They apply to the
+baseline-relative scores (:func:`readiness_score_multi`,
+:func:`orthostatic_readiness_score`), not to the protocol scores on absolute
+thresholds. The bounds are cardiolab's: no study validates a cut-off for this
+score."""
+
+LOWEST_READINESS_ZONE = "high_fatigue"
+"""Zone of the scores below the last bound of :data:`READINESS_ZONES`."""
+
+
+def readiness_zone(score: float | None) -> str | None:
+    """Zone of a readiness score (:data:`READINESS_ZONES`).
+
+    The zone is that of the exact score, not of the rounded one: 64.9 is
+    ``"good_recovery"`` even where it is displayed as 65.
+
+    Args:
+        score: Readiness score in [0, 100].
+
+    Returns:
+        ``"excellent_recovery"`` (≥ 65), ``"good_recovery"`` (55 to 65),
+        ``"normal"`` (45 to 55), ``"light_fatigue"`` (35 to 45),
+        ``"high_fatigue"`` (< 35), or ``None`` for ``None`` or ``nan`` (no
+        score).
+
+    """
+    if score is None or not math.isfinite(score):
+        return None
+    for bound, zone in READINESS_ZONES:
+        if score >= bound:
+            return zone
+    return LOWEST_READINESS_ZONE
 
 
 # ======================

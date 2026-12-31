@@ -42,10 +42,10 @@ _ORTHO_CAT_COLORS: dict[str, str] = {
 
 _READINESS_LABEL_COLORS: dict[str, str] = {
     "high_fatigue": "#fadbd8",
-    "slight_fatigue": "#fdebd0",
+    "light_fatigue": "#fdebd0",
     "normal": "#fef9e7",
     "good_recovery": "#d5f5e3",
-    "excellent": "#d5f5e3",
+    "excellent_recovery": "#d5f5e3",
 }
 
 _AUTONOMIC_LABEL_COLORS: dict[str, str] = {
