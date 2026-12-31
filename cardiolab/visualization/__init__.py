@@ -1,5 +1,7 @@
 """Visualization — HRV and signal plots.
 
+Needs matplotlib: ``pip install "cardiolab[plots]"``.
+
 Modules
 -------
 training_load_plots
@@ -53,6 +55,14 @@ dashboard_plots
     heatmap (sessions × metrics), readiness score evolution, and per-protocol
     mini-dashboards (resting, HRR, drift, VO2max, coherence).
 """
+
+try:
+    import matplotlib  # noqa: F401 — clear message when the extra is missing
+except ModuleNotFoundError as exc:
+    raise ImportError(
+        "matplotlib is required for cardiolab.visualization: "
+        'pip install "cardiolab[plots]"'
+    ) from exc
 
 from cardiolab.visualization.coherence_plots import (
     plot_coherence_psd,

@@ -4,6 +4,8 @@ Ce dossier contient des scripts d'exemple couvrant l'ensemble du pipeline :
 signal RR, protocoles HRV, analytics, visualisation, base de données PostgreSQL
 et pipelines complets.
 
+Les scripts 09, 10, 11 et 13 dessinent des figures : `pip install "cardiolab[plots]"`.
+
 ```
 examples/
 ├── .env.example              ← template à copier en .env (requis pour les scripts DB)

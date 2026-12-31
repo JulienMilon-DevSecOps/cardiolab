@@ -6,7 +6,7 @@ include:
       # pytest, ruff...). Le job échoue si uv.lock n'est pas à jour avec pyproject.toml :
       # lancer `uv lock` avant de pousser.
       package_manager: uv
-      # Tous les extras (analysis, database, garmin) : la suite de tests les couvre tous
+      # Tous les extras (analysis, database, garmin, plots) : la suite de tests les couvre tous
       uv_sync_args: "--all-extras"
       pytest_args: "-q"
       # Couverture mesurée sur le package uniquement (fail_under = 80 dans pyproject.toml)

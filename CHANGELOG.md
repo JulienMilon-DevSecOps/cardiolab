@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — matplotlib is optional: `cardiolab[plots]` (#82)
+
+* **`pip install cardiolab` no longer installs matplotlib nor Pillow.** To draw charts:
+
+  ```bash
+  pip install "cardiolab[plots]"
+  ```
+
+* `cardiolab.visualization` raises an `ImportError` with this command when matplotlib is
+  missing. Everything else works without it.
+* The `analysis` extra includes matplotlib: the report tables use it for the cell colours.
+* Upgrading an existing environment does not remove matplotlib.
+
 ### Added — Components of the readiness score (#87)
 
 * `readiness_components(current, baseline)` returns a `ReadinessComponents`: `ln_rmssd`,

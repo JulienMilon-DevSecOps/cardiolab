@@ -16,7 +16,6 @@ version = "0.15.0"
 source = { editable = "." }
 dependencies = [
     { name = "defusedxml" },
-    { name = "matplotlib" },
     { name = "numpy" },
     { name = "scipy" },
 ]
@@ -24,6 +23,7 @@ dependencies = [
 [package.optional-dependencies]
 analysis = [
     { name = "jinja2" },
+    { name = "matplotlib" },
     { name = "pandas" },
 ]
 database = [
@@ -31,6 +31,9 @@ database = [
 ]
 garmin = [
     { name = "fitdecode" },
+]
+plots = [
+    { name = "matplotlib" },
 ]
 
 [package.dev-dependencies]
@@ -48,13 +51,14 @@ requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "fitdecode", marker = "extra == 'garmin'", specifier = ">=0.11" },
     { name = "jinja2", marker = "extra == 'analysis'", specifier = ">=3.1.2" },
-    { name = "matplotlib", specifier = ">=3.9" },
+    { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.9" },
+    { name = "matplotlib", marker = "extra == 'plots'", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pandas", marker = "extra == 'analysis'", specifier = ">=2.2.2" },
     { name = "psycopg2-binary", marker = "extra == 'database'", specifier = ">=2.9" },
     { name = "scipy", specifier = ">=1.13" },
 ]
-provides-extras = ["analysis", "database", "garmin"]
+provides-extras = ["analysis", "database", "garmin", "plots"]
 
 [package.metadata.requires-dev]
 dev = [

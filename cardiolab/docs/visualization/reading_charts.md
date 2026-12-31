@@ -4,6 +4,9 @@ This guide explains how to interpret each visualisation produced by
 `cardiolab.visualization`. All plots take an `RRSeries` as input and return
 a matplotlib `Figure` object that you can save or display.
 
+The charts need the `plots` extra: `pip install "cardiolab[plots]"` (since v0.16.0,
+matplotlib is no longer installed with the core).
+
 > **Red cross** (since v0.4.0) — on the evolution charts, a red cross marks a
 > session whose signal quality is `poor` (more than 5 % of corrected beats, or
 > uncorrected artefacts). Its values come from a faulty recording and are left
