@@ -177,6 +177,8 @@ The other protocols follow the same pattern: one function, one result dataclass 
   (two weeks for the trend component). `readiness_zone()` names its zone, from
   `high_fatigue` (< 35) to `excellent_recovery` (≥ 65).
   → [`docs/analytics/monitoring.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/docs/analytics/monitoring.md)
+* **Personal norm** — mean and standard deviation of RMSSD, mean lnRMSSD and resting heart
+  rate over your last sessions, poor recordings left out: `Baseline`.
 * **Training adaptation** — 7-day rolling lnRMSSD, its coefficient of variation and the
   smallest worthwhile change (Plews, Buchheit): `monitoring_series()`.
 * **Trends** — slope and significance over a window of days, sustained declines:
