@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+import json
 import math
+from datetime import date, timedelta
 
 import numpy as np
 import pytest
 
 from cardiolab.analytics.baseline import Baseline
 from cardiolab.analytics.scoring import (
+    READINESS_WEIGHTS,
+    READINESS_ZONES,
+    ReadinessComponents,
     coherence_score_100,
     drift_score,
     hrr_score,
     orthostatic_readiness_score,
     orthostatic_score,
+    readiness_components,
     readiness_score_composite,
     readiness_score_multi,
     readiness_score_nonlinear,
     readiness_score_oura,
+    readiness_zone,
     vo2max_score,
 )
 from cardiolab.protocols.resting import HRVFeatures
@@ -1077,3 +1084,153 @@ class TestCoherenceScore100ZoneBoundaries:
     def test_low_zone_below_30_pct(self):
         """Coherence ≤ 30 % maps to score ≤ 16 (low zone)."""
         assert coherence_score_100(30.0) <= 16.2
+
+
+class TestReadinessZone:
+    """Tests for readiness_zone() and READINESS_ZONES."""
+
+    @pytest.mark.parametrize(
+        ("score", "zone"),
+        [
+            (100, "excellent_recovery"),
+            (65, "excellent_recovery"),
+            (64.9, "good_recovery"),
+            (55, "good_recovery"),
+            (54.9, "normal"),
+            (50, "normal"),
+            (45, "normal"),
+            (44.9, "light_fatigue"),
+            (35, "light_fatigue"),
+            (34.9, "high_fatigue"),
+            (0, "high_fatigue"),
+        ],
+    )
+    def test_bounds(self, score: float, zone: str) -> None:
+        """Lower bounds are inclusive and the score is not rounded."""
+        assert readiness_zone(score) == zone
+
+    @pytest.mark.parametrize("score", [None, float("nan"), np.nan])
+    def test_no_score(self, score: float | None) -> None:
+        """No score gives no zone."""
+        assert readiness_zone(score) is None
+
+    def test_neutral_score_is_normal(self, normal_hrv_features) -> None:
+        """The neutral score of both readiness functions is in the normal zone."""
+        empty = Baseline()
+        for function in (readiness_score_multi, orthostatic_readiness_score):
+            assert readiness_zone(function(normal_hrv_features, empty)) == "normal"
+
+    def test_public_export(self) -> None:
+        """Function and bounds are available from the package root."""
+        import cardiolab
+
+        assert cardiolab.readiness_zone is readiness_zone
+        assert cardiolab.READINESS_ZONES is READINESS_ZONES
+
+
+class TestReadinessComponents:
+    """Tests for readiness_components(), the detail of readiness_score_multi()."""
+
+    @pytest.fixture
+    def history(self, hrv_features_generator) -> list[HRVFeatures]:
+        """Sixty dated days with day-to-day variations."""
+        rng = np.random.default_rng(7)
+        sessions = []
+        for i in range(60):
+            session = hrv_features_generator(
+                rmssd=float(rng.normal(55.0, 8.0)),
+                mean_hr=float(rng.normal(55.0, 2.5)),
+                date=str(date(2026, 3, 1) + timedelta(days=i)),
+            )
+            session.dfa_alpha1 = float(rng.normal(1.0, 0.1))
+            sessions.append(session)
+        return sessions
+
+    def test_weights(self):
+        """The weights sum to 1 and name the components."""
+        assert sum(READINESS_WEIGHTS.values()) == pytest.approx(1.0)
+        fields = ReadinessComponents(50.0, 50.0, 50.0, 50.0).to_dict()
+        assert list(fields) == [*READINESS_WEIGHTS, "score"]
+
+    def test_total_is_the_weighted_sum(self):
+        """Each component enters the total with its own weight."""
+        components = ReadinessComponents(
+            ln_rmssd=80.0, resting_hr=60.0, trend=40.0, dfa_alpha1=20.0
+        )
+        assert components.score == pytest.approx(36.0 + 15.0 + 8.0 + 2.0)
+
+    def test_same_score_as_readiness_score_multi(self, history):
+        """The total is the readiness score, resting and supine."""
+        for i, session in enumerate(history):
+            baseline = Baseline.from_features(history[:i])
+            total = readiness_components(session, baseline).score
+            assert total == readiness_score_multi(session, baseline)
+            assert total == orthostatic_readiness_score(session, baseline)
+
+    def test_total_is_exactly_the_former_formula(self, history):
+        """Not one digit differs from the scores stored before 0.16.0."""
+        baseline = Baseline.from_features(history)
+        for session in history:
+            c = readiness_components(session, baseline)
+            former = (
+                0.45 * c.ln_rmssd
+                + 0.25 * c.resting_hr
+                + 0.20 * c.trend
+                + 0.10 * c.dfa_alpha1
+            )
+            assert c.score == former
+
+    def test_components_are_the_monitoring_scores(self, history):
+        """Each component comes from its own function and leaves the neutral value."""
+        from cardiolab.analytics import monitoring
+
+        baseline = Baseline.from_features(history[:-1])
+        result = readiness_components(history[-1], baseline)
+        for name, function in {
+            "ln_rmssd": monitoring.ln_rmssd_day_score,
+            "resting_hr": monitoring.resting_hr_score,
+            "trend": monitoring.ln_rmssd_trend_score,
+            "dfa_alpha1": monitoring.dfa_alpha1_score,
+        }.items():
+            assert getattr(result, name) == function(history[-1], baseline)
+        assert result.ln_rmssd != 50.0
+        assert result.resting_hr != 50.0
+        assert result.dfa_alpha1 != 50.0
+
+    def test_empty_history(self, normal_hrv_features):
+        """Without history, everything is neutral."""
+        result = readiness_components(normal_hrv_features, Baseline())
+        assert set(result.to_dict().values()) == {50.0}
+
+    def test_only_poor_sessions(self, history):
+        """A history of poor sessions counts as no history."""
+        from cardiolab.signals.quality import SignalQuality
+
+        for session in history[:-1]:
+            session.quality = SignalQuality("poor", 9.0, True, 300, 300.0)
+        result = readiness_components(history[-1], Baseline.from_features(history[:-1]))
+        assert set(result.to_dict().values()) == {50.0}
+
+    def test_later_sessions_have_no_effect(self, history):
+        """The full history gives the same components as the past alone."""
+        full = Baseline.from_features(history)
+        for i in (0, 5, 20, 40, 59):
+            past = Baseline.from_features(history[:i])
+            assert readiness_components(history[i], full).to_dict() == pytest.approx(
+                readiness_components(history[i], past).to_dict()
+            )
+
+    def test_to_dict_is_json_serialisable(self, history):
+        """to_dict() goes through json.dumps unchanged."""
+        values = readiness_components(
+            history[-1], Baseline.from_features(history)
+        ).to_dict()
+        assert json.loads(json.dumps(values)) == values
+
+    def test_public_export(self):
+        """Function, result and weights are available from the package root."""
+        import cardiolab
+
+        assert cardiolab.readiness_components is readiness_components
+        assert cardiolab.ReadinessComponents is ReadinessComponents
+        assert cardiolab.READINESS_WEIGHTS is READINESS_WEIGHTS

@@ -1812,7 +1812,7 @@ class TestTrainingSessionsIntegration:
             aid = repo.save_training_session(
                 self._USER, "2099-08-07", duration_min=40.0
             )
-            deleted = repo.delete_training_session(aid)
+            deleted = repo.delete_training_session(self._USER, aid)
             sessions = repo.load_training_sessions(self._USER)
 
         assert deleted is True
@@ -1827,7 +1827,7 @@ class TestTrainingSessionsIntegration:
             repo.save_training_session(
                 self._USER, "2099-08-08", duration_min=45.0, sport_type="cycling"
             )
-            repo.delete_training_session(aid1)
+            repo.delete_training_session(self._USER, aid1)
             sessions = repo.load_training_sessions(self._USER)
 
         match = [s for s in sessions if s["date"] == "2099-08-08"]
@@ -1838,9 +1838,26 @@ class TestTrainingSessionsIntegration:
         """Deleting a non-existent activity_id must return False."""
         with _repo_from_test_env(training_sessions_table_name=self._TABLE) as repo:
             result = repo.delete_training_session(
-                "00000000-0000-0000-0000-000000000000"
+                self._USER, "00000000-0000-0000-0000-000000000000"
             )
         assert result is False
+
+    def test_other_user_cannot_change_or_delete(self):
+        """With another user_id, nothing changes and False is returned."""
+        with _repo_from_test_env(training_sessions_table_name=self._TABLE) as repo:
+            aid = repo.save_training_session(
+                self._USER, "2099-08-12", duration_min=40.0, trimp=30.0, notes="mine"
+            )
+            before = repo.load_training_sessions(self._USER)
+            other = f"{self._USER}-other"
+            assert repo.update_training_session(other, aid, notes="theirs") is False
+            assert repo.delete_training_session(other, aid) is False
+            assert repo.load_training_sessions(self._USER) == before
+
+            assert repo.update_training_session(self._USER, aid, notes="new") is True
+            after = repo.load_training_sessions(self._USER)
+            assert [s["notes"] for s in after if s["activity_id"] == aid] == ["new"]
+            assert repo.delete_training_session(self._USER, aid) is True
 
     def test_find_by_date(self):
         """find_training_sessions returns all activities on a given date."""
@@ -2351,7 +2368,7 @@ class TestV006Integration:
             aid = repo.save_training_session(
                 self._USER, "2099-11-05", 50, "running", hr_mean=142.0, rpe=4
             )
-            assert repo.update_training_session(aid, trimp=200.0)
+            assert repo.update_training_session(self._USER, aid, trimp=200.0)
             session = repo.load_training_sessions(self._USER)[0]
         assert (session["hr_mean"], session["rpe"], session["trimp"]) == (
             142.0,
@@ -3337,7 +3354,7 @@ class TestSessionPeakUnit:
         repo = HRVRepository("h", "db", "u", "p")
         cur = _mock_repo_conn(repo)
         cur.rowcount = 1
-        assert repo.update_training_session("aid", hr_peak=170.0)
+        assert repo.update_training_session("u1", "aid", hr_peak=170.0)
 
     def test_observed_from_stored_sessions(self):
         """Peaks read per sport; sessions without a peak skipped."""
@@ -3419,3 +3436,42 @@ class TestSessionPeakIntegration:
         )
         assert best["cycling"].hr_max == 170.0 and best["cycling"].date == "2099-11-09"
         assert best["running"].session_id == aid
+
+
+class TestSessionOwnerUnit:
+    """update / delete of a training session require its owner (#83)."""
+
+    def test_queries_filter_on_the_user(self):
+        """Both queries receive user_id then activity_id, after the fields."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        cur.rowcount = 1
+        assert repo.update_training_session("u1", "aid", trimp=10.0)
+        query, params = cur.execute.call_args[0]
+        assert "user_id = %s AND activity_id = %s" in str(query)
+        assert params == (10.0, "u1", "aid")
+        assert repo.delete_training_session("u1", "aid")
+        query, params = cur.execute.call_args[0]
+        assert "user_id = %s AND activity_id = %s" in str(query)
+        assert params == ("u1", "aid")
+
+    @pytest.mark.parametrize("user_id", ["", "  ", None])
+    def test_empty_user_refused(self, user_id):
+        """Without a user, no query is sent."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        with pytest.raises(ValueError, match="user_id"):
+            repo.update_training_session(user_id, "aid", trimp=10.0)
+        with pytest.raises(ValueError, match="user_id"):
+            repo.delete_training_session(user_id, "aid")
+        cur.execute.assert_not_called()
+
+    def test_former_signature_refused(self):
+        """A call written for 0.15.0 fails instead of touching a row."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        with pytest.raises(TypeError):
+            repo.update_training_session("aid", trimp=10.0)
+        with pytest.raises(TypeError):
+            repo.delete_training_session("aid")
+        cur.execute.assert_not_called()

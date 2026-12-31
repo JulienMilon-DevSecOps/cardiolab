@@ -36,6 +36,7 @@ from cardiolab.protocols.vo2max import VO2maxResult
 from cardiolab.signals.rr import RRSeries
 from cardiolab.visualization._common import DARK, GRAY
 from cardiolab.visualization._quality import mark_poor_sessions, session_qualities
+from cardiolab.visualization._readiness import draw_readiness_bands, readiness_color
 
 # ── Shared colour / style constants ──────────────────────────────────────────
 
@@ -424,8 +425,8 @@ def plot_readiness_evolution(
     """Plot the readiness (HRV composite score) evolution over sessions.
 
     Draws the session scores as a line with dots coloured by zone and overlays
-    a rolling-average band for trend reading.  Zone backgrounds (0–33 low,
-    33–66 moderate, 66–100 good) provide immediate daily readiness context.
+    a rolling-average band for trend reading.  The backgrounds are the five
+    zones of :data:`~cardiolab.analytics.scoring.READINESS_ZONES`.
 
     Args:
         features: List of :class:`~cardiolab.protocols.resting.HRVFeatures` in
@@ -470,12 +471,7 @@ def plot_readiness_evolution(
 
     fig, ax = plt.subplots(figsize=figsize)
 
-    # Zone backgrounds
-    ax.axhspan(0.0, 33.0, color="#fadbd8", alpha=0.35, zorder=0)
-    ax.axhspan(33.0, 66.0, color="#fef9e7", alpha=0.35, zorder=0)
-    ax.axhspan(66.0, 100.0, color="#d5f5e3", alpha=0.35, zorder=0)
-    ax.axhline(33.0, color=GRAY, linewidth=0.7, linestyle=":", alpha=0.8)
-    ax.axhline(66.0, color=GRAY, linewidth=0.7, linestyle=":", alpha=0.8)
+    draw_readiness_bands(ax, labels, alpha=0.35)
 
     # Rolling average band
     if n >= _ROLLING_WIN:
@@ -508,12 +504,7 @@ def plot_readiness_evolution(
 
     # Session dots coloured by zone
     for x, s in zip(xs, scores, strict=False):
-        if s >= 66.0:
-            dot_color = _GREEN
-        elif s >= 33.0:
-            dot_color = _ORANGE
-        else:
-            dot_color = _RED
+        dot_color = readiness_color(s)
         ax.scatter([x], [s], s=55, color=dot_color, zorder=5)
         ax.text(
             x,
@@ -524,35 +515,6 @@ def plot_readiness_evolution(
             fontsize=7,
             color=dot_color,
         )
-
-    # Right-margin zone labels
-    ax.text(
-        n - 0.5,
-        16.5,
-        lbl(labels, "zone_score_low", "Low"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-    )
-    ax.text(
-        n - 0.5,
-        49.5,
-        lbl(labels, "zone_score_moderate", "Moderate"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-    )
-    ax.text(
-        n - 0.5,
-        83.0,
-        lbl(labels, "zone_score_good", "Good"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-    )
 
     ax.set_xticks(xs)
     ax.set_xticklabels(session_labels, rotation=30, ha="right", fontsize=9)
@@ -579,10 +541,11 @@ def plot_score_evolution(
     attribute (``HRVFeatures``, ``HRRResult``, ``CoherenceResult``,
     ``DriftResult``, ``VO2maxResult``, ``OrthostaticRecord``, …).
 
-    The chart shares the same zone layout as
-    :func:`plot_readiness_evolution` (red / orange / green bands at 0–33 /
-    33–66 / 66–100) and draws a rolling-average band when at least 5 sessions
-    are available.
+    Three generic levels (red / orange / green bands at 0–33 / 33–66 /
+    66–100) and a rolling-average band. The five readiness zones do not apply
+    here: they are centred on 50, the athlete's usual state, whereas most
+    protocol scores rate a result against absolute thresholds. For the
+    readiness score, use :func:`plot_readiness_evolution`.
 
     Args:
         results: List of protocol-result objects in chronological order. Each
@@ -991,12 +954,7 @@ def _draw_resting_stats(ax: plt.Axes, features: HRVFeatures, title: str = "") ->
     ax.set_title(title, fontsize=8, fontweight="bold")
 
     score = features.score
-    if score >= 66.0:
-        score_color = _GREEN
-    elif score >= 33.0:
-        score_color = _ORANGE
-    else:
-        score_color = _RED
+    score_color = readiness_color(score)
 
     # Score bar background
     ax.add_patch(

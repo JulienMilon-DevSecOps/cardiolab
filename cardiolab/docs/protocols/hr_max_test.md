@@ -128,7 +128,7 @@ best = repo.observed_hr_max(user_id)          # {sport: ObservedHRMax}, session_
 ```
 
 Sessions imported before v0.10.0 have no peak: import their file again, or fill it with
-`update_training_session(activity_id, hr_peak=...)`. `observed_from_peaks(rows)` does the
+`update_training_session(user_id, activity_id, hr_peak=...)`. `observed_from_peaks(rows)` does the
 same from any list of stored sessions.
 
 **Smart recording**: many watches store a sample every few seconds. The heart rate is

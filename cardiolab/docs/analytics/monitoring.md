@@ -42,6 +42,35 @@ chosen measurements; they recommend at least 3 valid measurements a week).
 
 ---
 
+## Personal norm — `Baseline`
+
+`Baseline` also gives the athlete's usual values over the last `window` sessions, `poor`
+ones left out:
+
+```python
+baseline = Baseline(history=history, window=28)   # history in chronological order
+
+baseline.mean_rmssd(), baseline.std_rmssd()       # ms
+baseline.mean_ln_rmssd()                          # mean of the logarithms
+baseline.mean_hr()                                # bpm
+len(baseline.recent)                              # sessions actually used
+baseline.recent[0].date, baseline.recent[-1].date # period they cover
+```
+
+`recent`, `std_rmssd()` and `mean_ln_rmssd()` were added in v0.16.0. `std_rmssd()` is `None`
+with fewer than 2 sessions; both methods ignore a zero or missing RMSSD.
+
+**Not the reference of the readiness score.** The two answer different questions and may
+differ slightly:
+
+| | Personal norm (`Baseline`) | Reference of the readiness score |
+|---|---|---|
+| Window | last `window` **sessions**, today's included if it is in the history | the 28 **days** before the session |
+| After a break | reaches further back in time | fewer values, neutral (50) below 6 days |
+| Several sessions a day | each one counts | averaged into one daily value (lnRMSSD, HR) |
+
+---
+
 ## Interpreting the state
 
 | 7-day mean | 7-day CV | State | Reading |
@@ -127,6 +156,54 @@ trend = 50                                  if |x| ≤ 1  (normal fluctuation)
 
 Neutral (50) with less than 14 days since the first measurement, or when either
 week has fewer than 3 measurements.
+
+### Detail of the score — `readiness_components()`
+
+Added in v0.16.0. The four components and their total, from the same calculation as
+`readiness_score_multi()`:
+
+```python
+from cardiolab import READINESS_WEIGHTS, readiness_components
+
+detail = readiness_components(today, baseline)
+detail.ln_rmssd, detail.resting_hr, detail.trend, detail.dfa_alpha1   # 0–100 each
+detail.score                 # the readiness score
+detail.to_dict()             # JSON-serialisable
+READINESS_WEIGHTS            # {'ln_rmssd': 0.45, 'resting_hr': 0.25, 'trend': 0.2, 'dfa_alpha1': 0.1}
+```
+
+- Each value is a **score**, not a measurement: `resting_hr=73` is a heart rate lower than
+  usual, not 73 bpm.
+- 50 means « as usual » **or** « not enough history »: the result does not tell which.
+- `baseline` may hold the full history: sessions after the day of `today` have no effect.
+- For an orthostatic test, pass the supine phase and the baseline of the supine phases.
+- Nothing is stored: the components are computed again from the stored metrics.
+
+### Zones of the score — `readiness_zone()`
+
+```python
+from cardiolab import READINESS_ZONES, readiness_zone
+
+readiness_zone(58.0)   # 'good_recovery'
+readiness_zone(None)   # None — also for nan
+```
+
+| Score | Zone |
+|-------|------|
+| ≥ 65 | `excellent_recovery` |
+| 55 to 65 | `good_recovery` |
+| 45 to 55 | `normal` |
+| 35 to 45 | `light_fatigue` |
+| < 35 | `high_fatigue` |
+
+- Lower bounds are **inclusive**, and the zone is that of the **exact** score: 64.9 is
+  `good_recovery` even where it is displayed as 65. An interface should show the
+  returned code, not work it out again from the rounded score.
+- The zones are centred on 50, the usual state. They apply to the resting score and to the
+  `readiness_score` of the orthostatic test, not to the other protocol scores, which rate
+  a result against absolute thresholds.
+- The bounds are cardiolab's: no study validates a cut-off for this score.
+- Display names: `labels["readiness_label_<zone>"]` in `LABELS_EN` and `LABELS_FR`.
 
 ### Early days
 

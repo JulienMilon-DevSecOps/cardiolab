@@ -12,7 +12,7 @@ physiologique avant le *comment* technique.
 ## Prérequis
 
 ```bash
-pip install cardiolab jupyter matplotlib
+pip install "cardiolab[plots,analysis]" jupyter
 ```
 
 Pour les notebooks qui accèdent à la base de données (00, 02–08) :

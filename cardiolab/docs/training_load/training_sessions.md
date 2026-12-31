@@ -109,6 +109,18 @@ Missing `trimp` values are returned as `None` and must be handled before
 computing ATL/CTL/TSB (fill with `0` for rest-day equivalence, or recompute
 once the readiness becomes available).
 
+### Change or delete a session
+
+```python
+with HRVRepository.from_env() as repo:
+    repo.update_training_session(user_id, activity_id, rpe=5)   # True if updated
+    repo.delete_training_session(user_id, activity_id)          # True if deleted
+```
+
+Both act only on the activities of `user_id`. For an activity that does not exist **or
+belongs to another user**, nothing changes and they return `False`. `user_id` is required
+since v0.16.0.
+
 ---
 
 ## Custom table name

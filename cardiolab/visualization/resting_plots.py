@@ -14,29 +14,13 @@ from cardiolab.visualization._common import (
     default_labels,
 )
 from cardiolab.visualization._quality import mark_poor_sessions, session_qualities
+from cardiolab.visualization._readiness import draw_readiness_bands
 
 # ── Colour palette ────────────────────────────────────────────────────────────
 
 _RMSSD_COLOR = "#2980b9"
 _ROLLING_COLOR = "#e67e22"
 _SCORE_COLOR = "#27ae60"
-
-# ── Readiness score threshold bands ──────────────────────────────────────────
-# Colours and bounds used consistently across all score visualisations.
-
-_SCORE_ZONES = [
-    (80, 100, "#d5f5e3", "Very good"),
-    (60, 80, "#fef9e7", "Normal"),
-    (40, 60, "#fdebd0", "Moderate fatigue"),
-    (0, 40, "#fadbd8", "Fatigued"),
-]
-_SCORE_ZONE_KEYS = [
-    "zone_score_very_good",
-    "zone_score_normal",
-    "zone_score_moderate_fatigue",
-    "zone_score_fatigued",
-]
-
 
 # ── Public functions ──────────────────────────────────────────────────────────
 
@@ -130,7 +114,7 @@ def plot_resting_evolution(
     ax_rmssd.grid(alpha=0.20, linestyle=":")
 
     # ── Bottom: readiness score ───────────────────────────────────────────────
-    _draw_score_bands(ax_score, labels)
+    draw_readiness_bands(ax_score, labels)
     ax_score.plot(
         x,
         scores_arr,
@@ -254,7 +238,7 @@ def plot_resting_evolution_rolling(
     ax_rmssd.grid(alpha=0.20, linestyle=":")
 
     # ── Bottom: readiness score ───────────────────────────────────────────────
-    _draw_score_bands(ax_score, labels)
+    draw_readiness_bands(ax_score, labels)
     ax_score.plot(
         x,
         scores_arr,
@@ -275,23 +259,3 @@ def plot_resting_evolution_rolling(
     fig.suptitle(title, fontsize=13, fontweight="bold", y=1.01)
     plt.tight_layout()
     return fig
-
-
-# ── Private helpers ───────────────────────────────────────────────────────────
-
-
-def _draw_score_bands(ax: plt.Axes, labels: dict | None = None) -> None:
-    """Fill horizontal coloured bands on a readiness score axis."""
-    for (low, high, color, default_label), zone_key in zip(
-        _SCORE_ZONES, _SCORE_ZONE_KEYS, strict=True
-    ):
-        ax.axhspan(
-            low,
-            high,
-            color=color,
-            alpha=0.45,
-            zorder=0,
-            label=lbl(labels, zone_key, default_label),
-        )
-    for threshold in (40, 60, 80):
-        ax.axhline(threshold, color=GRAY, linewidth=0.6, linestyle=":", alpha=0.7)

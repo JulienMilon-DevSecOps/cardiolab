@@ -38,15 +38,20 @@ from cardiolab.analytics.multivariate import (
     robust_covariance,
 )
 from cardiolab.analytics.scoring import (
+    READINESS_WEIGHTS,
+    READINESS_ZONES,
+    ReadinessComponents,
     coherence_score_100,
     drift_score,
     hrr_score,
     orthostatic_readiness_score,
     orthostatic_score,
+    readiness_components,
     readiness_score_composite,
     readiness_score_multi,
     readiness_score_nonlinear,
     readiness_score_oura,
+    readiness_zone,
     vo2max_score,
 )
 from cardiolab.analytics.training_load import (
@@ -85,6 +90,11 @@ __all__ = [
     "readiness_score_multi",
     "readiness_score_nonlinear",
     "readiness_score_composite",
+    "readiness_components",
+    "ReadinessComponents",
+    "READINESS_WEIGHTS",
+    "READINESS_ZONES",
+    "readiness_zone",
     "hrr_score",
     "coherence_score_100",
     "drift_score",

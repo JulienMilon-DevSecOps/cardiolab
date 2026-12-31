@@ -1,12 +1,12 @@
 include:
-  - component: $CI_SERVER_FQDN/project-jmilon-devsecops/ci-cd/pipeline-python-centralisee/python-package@0.12.0
+  - component: $CI_SERVER_FQDN/project-jmilon-devsecops/ci-cd/pipeline-python-centralisee/python-package@1.1.1
     inputs:
       python_version: "3.13"
       # Dépendances installées par `uv sync --frozen` depuis uv.lock (groupe dev inclus :
       # pytest, ruff...). Le job échoue si uv.lock n'est pas à jour avec pyproject.toml :
       # lancer `uv lock` avant de pousser.
       package_manager: uv
-      # Tous les extras (analysis, database, garmin) : la suite de tests les couvre tous
+      # Tous les extras (analysis, database, garmin, plots) : la suite de tests les couvre tous
       uv_sync_args: "--all-extras"
       pytest_args: "-q"
       # Couverture mesurée sur le package uniquement (fail_under = 80 dans pyproject.toml)
@@ -19,7 +19,7 @@ include:
       version_check_enabled: true          # version du tag = version du pyproject.toml, bloquant
       ruff_allow_failure: false            # lint et formatage, bloquant
       sast_allow_failure: false            # règles de sécurité Ruff, bloquant
-      dependency_scan_allow_failure: true  # vulnérabilités des dépendances + SBOM, non bloquant
+      dependency_scan_allow_failure: false # vulnérabilités des dépendances + SBOM, bloquant (exceptions : .pip-audit-ignore)
 
 variables:
   # Même version que le uv local (`uv --version`) : un uv plus ancien peut refuser le uv.lock

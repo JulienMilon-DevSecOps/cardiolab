@@ -493,6 +493,7 @@ class _RepoWithLoads(FakeRepo):
         super().__init__()
         self.profile = profile
         self.sessions: list[dict] = []
+        self.updated_users: set[str] = set()
 
     def load_user_profile(self, user_id):
         """Return the profile."""
@@ -502,8 +503,9 @@ class _RepoWithLoads(FakeRepo):
         """Return copies of the sessions."""
         return [dict(s) for s in self.sessions]
 
-    def update_training_session(self, activity_id, **fields):
-        """Update one session."""
+    def update_training_session(self, user_id, activity_id, **fields):
+        """Update one session of the reprocessed user."""
+        self.updated_users.add(user_id)
         for s in self.sessions:
             if s["activity_id"] == activity_id:
                 s.update(fields)
@@ -549,6 +551,7 @@ class TestTrainingLoads:
         """hrv: load = duration × (1 − new score of the day / 100); no measure → pending."""
         repo = self._repo("hrv")
         report = reprocess_sessions(repo, "u", dry_run=False)
+        assert repo.updated_users == {"u"}
         new_score = repo.results["resting"]["2099-11-03"].score
         loads = {s.date: s for s in report.sessions if s.protocol == "training"}
         assert repo.sessions[0]["trimp"] == pytest.approx(60 * (1 - new_score / 100))

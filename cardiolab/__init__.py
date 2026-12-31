@@ -26,8 +26,8 @@ cardiolab.sports
 cardiolab.datasets
     Sample RR recordings shipped with the package (``load_sample()``).
 cardiolab.visualization
-    Matplotlib figures. Import separately to avoid loading matplotlib when
-    only the computational pipeline is needed::
+    Matplotlib figures, with the ``plots`` extra
+    (``pip install "cardiolab[plots]"``). Import separately::
 
         from cardiolab.visualization import plot_psd_welch, plot_hrv_radar
 
@@ -58,13 +58,18 @@ __author__ = "Julien MILON"
 from cardiolab.analytics.anomaly import detect_rmssd_anomaly
 from cardiolab.analytics.baseline import Baseline
 from cardiolab.analytics.scoring import (
+    READINESS_WEIGHTS,
+    READINESS_ZONES,
+    ReadinessComponents,
     coherence_score_100,
     drift_score,
     hrr_score,
     orthostatic_score,
+    readiness_components,
     readiness_score_composite,
     readiness_score_multi,
     readiness_score_nonlinear,
+    readiness_zone,
     vo2max_score,
 )
 
@@ -134,6 +139,11 @@ __all__ = [
     "readiness_score_multi",
     "readiness_score_nonlinear",
     "readiness_score_composite",
+    "readiness_components",
+    "ReadinessComponents",
+    "READINESS_WEIGHTS",
+    "READINESS_ZONES",
+    "readiness_zone",
     # ── Analytics — protocol scores (absolute thresholds)
     "hrr_score",
     "coherence_score_100",

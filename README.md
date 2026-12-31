@@ -58,16 +58,20 @@ or, in a project managed with [uv](https://docs.astral.sh/uv/):
 uv add cardiolab
 ```
 
-The core needs only numpy, scipy, matplotlib and defusedxml (safe XML reading). Optional extras add features:
+The core needs only numpy, scipy and defusedxml (safe XML reading). Optional extras add features:
 
 | Extra | Adds | Install |
 |-------|------|---------|
-| `analysis` | pandas report tables, DataFrame exports | `pip install "cardiolab[analysis]"` |
+| `plots` | Charts and dashboards, `cardiolab.visualization` (matplotlib) | `pip install "cardiolab[plots]"` |
+| `analysis` | pandas report tables, DataFrame exports (includes matplotlib, for the cell colours) | `pip install "cardiolab[analysis]"` |
 | `database` | PostgreSQL storage (psycopg2) | `pip install "cardiolab[database]"` |
 | `garmin` | Garmin `.fit` files (fitdecode) | `pip install "cardiolab[garmin]"` |
 
-Combine them as needed: `pip install "cardiolab[analysis,garmin]"` —
-with uv: `uv add "cardiolab[analysis,garmin]"`.
+Combine them as needed: `pip install "cardiolab[plots,garmin]"` —
+with uv: `uv add "cardiolab[plots,garmin]"`.
+
+> **Since 0.16.0**, `pip install cardiolab` no longer installs matplotlib. If you draw
+> charts, install `cardiolab[plots]`.
 
 ---
 
@@ -174,8 +178,12 @@ The other protocols follow the same pattern: one function, one result dataclass 
 * **Readiness score** (0–100, 50 = your usual state) — `readiness_score_multi()` compares
   today's recording with your previous 28 days: lnRMSSD 45 %, resting heart rate 25 %,
   7-day trend 20 %, DFA α1 10 %. It stays at 50 until about a week of history exists
-  (two weeks for the trend component).
+  (two weeks for the trend component). `readiness_zone()` names its zone, from
+  `high_fatigue` (< 35) to `excellent_recovery` (≥ 65); `readiness_components()` gives its
+  four components.
   → [`docs/analytics/monitoring.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/docs/analytics/monitoring.md)
+* **Personal norm** — mean and standard deviation of RMSSD, mean lnRMSSD and resting heart
+  rate over your last sessions, poor recordings left out: `Baseline`.
 * **Training adaptation** — 7-day rolling lnRMSSD, its coefficient of variation and the
   smallest worthwhile change (Plews, Buchheit): `monitoring_series()`.
 * **Trends** — slope and significance over a window of days, sustained declines:
@@ -197,7 +205,7 @@ The other protocols follow the same pattern: one function, one result dataclass 
 ## Visualization
 
 `cardiolab.visualization` returns matplotlib figures (`fig.savefig(...)`), with English or
-French labels:
+French labels. It needs the `plots` extra (`pip install "cardiolab[plots]"`):
 
 | Module | Charts |
 |--------|--------|

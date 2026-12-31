@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from cardiolab.analytics.scoring import readiness_zone
 from cardiolab.reporting._core import (
     _AUTONOMIC_LABEL_COLORS,
     _ORTHO_CAT_COLORS,
@@ -45,26 +46,12 @@ def _stored_readiness(results: list) -> list[float] | None:
 
 
 def _readiness_label(score: float) -> str:
-    """Return an internal key for the readiness score [0–100].
+    """Return the zone code of a readiness score, ``"n/a"`` without a score.
 
-    Keys map to display strings via ``labels["readiness_label_<key>"]``.
-
-    * ``high_fatigue``   score < 35
-    * ``slight_fatigue`` 35 ≤ score < 45
-    * ``normal``         45 ≤ score < 55
-    * ``good_recovery``  55 ≤ score < 65
-    * ``excellent``      score ≥ 65
-
+    Codes map to display strings via ``labels["readiness_label_<code>"]``
+    (:func:`~cardiolab.analytics.scoring.readiness_zone`).
     """
-    if score < 35:
-        return "high_fatigue"
-    if score < 45:
-        return "slight_fatigue"
-    if score < 55:
-        return "normal"
-    if score < 65:
-        return "good_recovery"
-    return "excellent"
+    return readiness_zone(score) or "n/a"
 
 
 def _autonomic_label(score: float) -> str:

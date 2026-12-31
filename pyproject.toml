@@ -4,9 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cardiolab"
-version = "0.15.0"
+version = "0.16.0"
 description = "HRV analysis toolkit — scientific core of the cardioanalysis platform"
-authors = [{name = "Julien MILON", email = "julienmilon.devsecops@gmail.com"}]
+authors = [{name = "Julien MILON", email = "contact@cardioanalysis.fr"}]
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENCE"]
@@ -39,7 +39,6 @@ classifiers = [
 dependencies = [
     "numpy>=2.0",
     "scipy>=1.13",
-    "matplotlib>=3.9",
     "defusedxml>=0.7.1",
 ]
 
@@ -53,12 +52,17 @@ dependencies = [
 analysis = [
     "pandas>=2.2.2",
     "jinja2>=3.1.2",
+    # Dégradés de couleur des tableaux (Styler.background_gradient)
+    "matplotlib>=3.9",
 ]
 database = [
     "psycopg2-binary>=2.9",
 ]
 garmin = [
     "fitdecode>=0.11",
+]
+plots = [
+    "matplotlib>=3.9",
 ]
 
 # Outils de développement, gérés par uv (`uv add --dev ...`) : installés par

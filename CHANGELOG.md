@@ -5,6 +5,100 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.16.0] - 2026-12-31
+
+### Security — `user_id` required to change or delete a session (#83)
+
+* **Signatures changed**: `update_training_session(user_id, activity_id, **fields)` and
+  `delete_training_session(user_id, activity_id)`. They filtered on `activity_id` only, so
+  a call could change the session of another user.
+* For a session of another user, nothing changes and they return `False`, as for a session
+  that does not exist. An empty `user_id` raises `ValueError`.
+* A call with the former arguments raises `TypeError` before any query.
+* No migration, no reprocessing needed.
+
+### Changed — matplotlib is optional: `cardiolab[plots]` (#82)
+
+* **`pip install cardiolab` no longer installs matplotlib nor Pillow.** To draw charts:
+
+  ```bash
+  pip install "cardiolab[plots]"
+  ```
+
+* `cardiolab.visualization` raises an `ImportError` with this command when matplotlib is
+  missing. Everything else works without it.
+* The `analysis` extra includes matplotlib: the report tables use it for the cell colours.
+* Upgrading an existing environment does not remove matplotlib.
+
+### Added — Components of the readiness score (#87)
+
+* `readiness_components(current, baseline)` returns a `ReadinessComponents`: `ln_rmssd`,
+  `resting_hr`, `trend`, `dfa_alpha1` (0–100 each), their total `score`, and `to_dict()`.
+  Also for the supine phase of the orthostatic test.
+* `READINESS_WEIGHTS`: the weights of the components, public.
+* `readiness_score_multi()` uses this function: the detail always matches the total.
+  Scores are identical to 0.15.0, no reprocessing needed.
+
+### Added — Personal norm in `Baseline` (#86)
+
+* `Baseline.std_rmssd()`: sample standard deviation of RMSSD over the window; `None` with
+  fewer than 2 sessions.
+* `Baseline.mean_ln_rmssd()`: mean of the lnRMSSD values over the window.
+* `Baseline.recent`: the sessions of the window, to know how many were used and the period
+  they cover. It replaces the private `_get_recent()`.
+* The window counts sessions, `poor` ones left out. Existing values do not change.
+
+### Added — Zones of the readiness score (#85)
+
+* `readiness_zone(score)` names the zone of a readiness score: `excellent_recovery` (≥ 65),
+  `good_recovery` (≥ 55), `normal` (≥ 45), `light_fatigue` (≥ 35), `high_fatigue` below;
+  `None` without a score. The bounds are public: `READINESS_ZONES`.
+
+### Changed — One definition of the readiness zones (#85)
+
+* Charts: `plot_resting_evolution`, `plot_resting_evolution_rolling` (four bands at
+  40/60/80), `plot_readiness_evolution` and the score bar of `plot_resting_mini` (three
+  levels at 33/66) use the five zones. A score of 50, the usual state, no longer reads as
+  « moderate fatigue ». Zone names are written in the right margin.
+* `plot_score_evolution`, generic for all protocols, keeps its three levels.
+* **Codes renamed** in the `readiness_label` column of the orthostatic tables:
+  `slight_fatigue` → `light_fatigue`, `excellent` → `excellent_recovery`. Same for the label
+  keys `readiness_label_*`.
+* **Label keys removed**: `zone_score_very_good`, `zone_score_normal`,
+  `zone_score_moderate_fatigue`, `zone_score_fatigued`; use `readiness_label_<zone>`.
+* Examples 03, 10 and 15 use the five zones; figures of example 10 redrawn from the sample
+  recordings.
+* No score changes: no migration, no reprocessing needed.
+
+### Fixed — Orthostatic tables (#85)
+
+* A session without a stored readiness score (`nan`) was labelled `excellent`; it now
+  shows `n/a`.
+
+### Changed — Contact address
+
+* The author of the package gives `contact@cardioanalysis.fr`, also on PyPI from the next
+  release.
+
+### Changed — Dependencies
+
+* Locked versions updated, including numpy 2.6.0 and pandas 3.1.2. The values computed on
+  the sample recordings are identical. The minimum versions required do not change.
+
+### Changed — CI
+
+* Shared pipeline 1.1.1 (`python-package@1.1.1`): secret detection now comes from
+  `pipeline-commune-centralisee`. Same jobs, same inputs, no change in behaviour.
+
+### Security — Dependency scan
+
+* The dependency scan of the CI is blocking again (shared pipeline 1.0.1).
+  `.pip-audit-ignore` accepts GHSA-rr9w-vmjp-9cg9 (Pillow, `ImageMath`), published on
+  2026-12-22 with no fixed version: Pillow comes with matplotlib, and
+  `cardiolab.visualization` never opens an image nor calls `ImageMath`.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added — Limit of beats when reading a file (#81)
