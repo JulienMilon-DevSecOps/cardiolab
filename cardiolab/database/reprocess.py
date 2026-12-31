@@ -604,7 +604,7 @@ def _reprocess_training_loads(
             )
         )
         if not dry_run and (status == "changed" or (new is None and old is not None)):
-            repo.update_training_session(s["activity_id"], trimp=new)
+            repo.update_training_session(user_id, s["activity_id"], trimp=new)
 
 
 def _baseline_entry(protocol: str, item):
