@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
 ### Security — `user_id` required to change or delete a session (#83)
 
 * **Signatures changed**: `update_training_session(user_id, activity_id, **fields)` and
@@ -79,6 +81,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * The author of the package gives `contact@cardioanalysis.fr`, also on PyPI from the next
   release.
+
+### Changed — Dependencies
+
+* Locked versions updated, including numpy 2.6.0 and pandas 3.1.2. The values computed on
+  the sample recordings are identical. The minimum versions required do not change.
 
 ### Changed — CI
 
