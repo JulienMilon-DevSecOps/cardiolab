@@ -21,6 +21,12 @@ from cardiolab.signals.rr import RRSeries
 from cardiolab.sports import validate_sport
 
 
+def _check_user_id(user_id: str) -> None:
+    """Raise ValueError unless ``user_id`` is a non-empty string."""
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ValueError("user_id must be a non-empty string")
+
+
 class _SessionsMixin:
     """Raw RR sessions and training sessions."""
 
@@ -382,24 +388,30 @@ class _SessionsMixin:
             cur.execute(query, row)
         return activity_id
 
-    def update_training_session(self, activity_id: str, **fields) -> bool:
+    def update_training_session(self, user_id: str, activity_id: str, **fields) -> bool:
         """Update fields of an existing training activity (e.g. its recomputed load).
 
+        Changed in 0.16.0: ``user_id`` is required, first argument.
+
         Args:
+            user_id: Owner of the activity.
             activity_id: Identifier returned by :meth:`save_training_session`.
             **fields: Among ``duration_min``, ``sport_type``, ``trimp``,
                 ``notes``, ``rpe``, ``hr_mean``, ``hr_peak``, ``hr_peak_optical``. ``sport_type`` and ``rpe`` are
                 validated as in :meth:`save_training_session`.
 
         Returns:
-            ``True`` if the activity existed and was updated.
+            ``True`` if the activity was updated, ``False`` if this user has no
+            such activity (nothing is changed, even if it exists for another
+            user).
 
         Raises:
-            ValueError: If ``fields`` is empty, a field is unknown, or a value
-                is invalid.
+            ValueError: If ``user_id`` or ``fields`` is empty, a field is
+                unknown, or a value is invalid.
             RuntimeError: If called outside a ``with`` block.
 
         """
+        _check_user_id(user_id)
         if not fields:
             raise ValueError("At least one field must be provided.")
         unknown = set(fields) - set(_TRAINING_SESSIONS_DATA_COLUMNS)
@@ -413,7 +425,7 @@ class _SessionsMixin:
         if "rpe" in fields:
             fields["rpe"] = validate_rpe(fields["rpe"])
         query = sql.SQL(
-            "UPDATE {table} SET {set_clause} WHERE activity_id = %s;"
+            "UPDATE {table} SET {set_clause} WHERE user_id = %s AND activity_id = %s;"
         ).format(
             table=sql.Identifier(self.training_sessions_table_name),
             set_clause=sql.SQL(", ").join(
@@ -421,28 +433,34 @@ class _SessionsMixin:
             ),
         )
         with self._conn_or_raise().cursor() as cur:
-            cur.execute(query, (*fields.values(), activity_id))
+            cur.execute(query, (*fields.values(), user_id, activity_id))
             return cur.rowcount > 0
 
-    def delete_training_session(self, activity_id: str) -> bool:
-        """Delete a training activity by its unique ``activity_id``.
+    def delete_training_session(self, user_id: str, activity_id: str) -> bool:
+        """Delete a training activity of a user.
+
+        Changed in 0.16.0: ``user_id`` is required, first argument.
 
         Args:
+            user_id: Owner of the activity.
             activity_id: UUID string identifying the activity to delete.
 
         Returns:
-            ``True`` if a row was deleted, ``False`` if no matching row existed.
+            ``True`` if a row was deleted, ``False`` if this user has no such
+            activity (nothing is deleted, even if it exists for another user).
 
         Raises:
+            ValueError: If ``user_id`` is empty.
             RuntimeError: If called outside a ``with`` block.
             psycopg2.Error: If the delete fails.
 
         """
-        query = sql.SQL("DELETE FROM {table} WHERE activity_id = %s;").format(
-            table=sql.Identifier(self.training_sessions_table_name)
-        )
+        _check_user_id(user_id)
+        query = sql.SQL(
+            "DELETE FROM {table} WHERE user_id = %s AND activity_id = %s;"
+        ).format(table=sql.Identifier(self.training_sessions_table_name))
         with self._conn_or_raise().cursor() as cur:
-            cur.execute(query, (activity_id,))
+            cur.execute(query, (user_id, activity_id))
             return cur.rowcount == 1
 
     # ── Training sessions — read ──────────────────────────────────────────
