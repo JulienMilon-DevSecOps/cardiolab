@@ -46,6 +46,7 @@ thresholds. They do **not** require a personal baseline and return [0, 100]:
 from __future__ import annotations
 
 import math
+from dataclasses import asdict, dataclass
 
 import numpy as np
 
@@ -106,6 +107,92 @@ def readiness_score_oura(current: HRVFeatures, baseline: Baseline) -> float:
 # ======================
 
 
+READINESS_WEIGHTS: dict[str, float] = {
+    "ln_rmssd": 0.45,
+    "resting_hr": 0.25,
+    "trend": 0.20,
+    "dfa_alpha1": 0.10,
+}
+"""Weight of each component of the readiness score (sum: 1).
+
+cardiolab's heuristic: no study validates a precise weighting of these
+markers."""
+
+
+@dataclass(frozen=True)
+class ReadinessComponents:
+    """The four components of a readiness score, and their weighted total.
+
+    Every value is a **score** in [0, 100], 50 = the athlete's usual state,
+    not the measured quantity: ``resting_hr=73`` is a heart rate lower than
+    usual, not 73 bpm. A component without enough history is 50 as well.
+
+    Attributes:
+        ln_rmssd: lnRMSSD of the day, higher is better
+            (:func:`~cardiolab.analytics.monitoring.ln_rmssd_day_score`).
+        resting_hr: Resting HR, a lower HR scores higher
+            (:func:`~cardiolab.analytics.monitoring.resting_hr_score`).
+        trend: Trend of the week
+            (:func:`~cardiolab.analytics.monitoring.ln_rmssd_trend_score`).
+        dfa_alpha1: DFA α1, a lower exponent scores higher
+            (:func:`~cardiolab.analytics.monitoring.dfa_alpha1_score`).
+
+    Added in 0.16.0.
+
+    """
+
+    ln_rmssd: float
+    resting_hr: float
+    trend: float
+    dfa_alpha1: float
+
+    @property
+    def score(self) -> float:
+        """Readiness score: the components weighted by :data:`READINESS_WEIGHTS`."""
+        # Plain additions: sum() compensates rounding since Python 3.12, which
+        # would change the last digit of the scores already stored.
+        total = 0.0
+        for name, weight in READINESS_WEIGHTS.items():
+            total += weight * getattr(self, name)
+        return float(np.clip(total, 0.0, 100.0))
+
+    def to_dict(self) -> dict[str, float]:
+        """Return the four components and ``score``, JSON-serialisable."""
+        return {**asdict(self), "score": self.score}
+
+
+def readiness_components(
+    current: HRVFeatures, baseline: Baseline
+) -> ReadinessComponents:
+    """Compute the components of the readiness score, each against the athlete's history.
+
+    The detail behind :func:`readiness_score_multi`, which returns its
+    ``score``. For an orthostatic test, pass the supine phase and the
+    baseline of the previous supine phases, as for
+    :func:`orthostatic_readiness_score`.
+
+    ``baseline`` may hold the full history: the sessions after the day of
+    ``current`` have no effect (dated sessions).
+
+    Added in 0.16.0.
+
+    Args:
+        current: HRV features of the session to score (dated, for the
+            history-based components).
+        baseline: Personal reference (``poor`` sessions excluded).
+
+    Returns:
+        The four components and their total, all 50 without history.
+
+    """
+    return ReadinessComponents(
+        ln_rmssd=ln_rmssd_day_score(current, baseline),
+        resting_hr=resting_hr_score(current, baseline),
+        trend=ln_rmssd_trend_score(current, baseline),
+        dfa_alpha1=dfa_alpha1_score(current, baseline),
+    )
+
+
 def readiness_score_multi(
     current: HRVFeatures,
     baseline: Baseline,
@@ -130,8 +217,9 @@ def readiness_score_multi(
     DFA α1 need 6 previous measurement days, the trend ≈ 14 days. Their weight is not
     redistributed. Returns 50.0 when the baseline is empty.
 
-    The weights are cardiolab's heuristic — no study validates a precise
-    weighting of these markers.
+    The weights (:data:`READINESS_WEIGHTS`) are cardiolab's heuristic — no
+    study validates a precise weighting of these markers.
+    :func:`readiness_components` returns the detail of the score.
 
     Changed in 0.5.0: weights were RMSSD 35 / HR 20 / DFA α1 25 / trend 20;
     RMSSD was scored as a ratio to the median of 7 sessions, HR on a fixed
@@ -152,24 +240,7 @@ def readiness_score_multi(
         < 50 = worse than baseline.
 
     """
-    if baseline.mean_hr() is None:
-        return 50.0
-
-    # lnRMSSD of the day (45 %) — vs the athlete's previous 28 days
-    rmssd_score = ln_rmssd_day_score(current, baseline)
-
-    # HR (25 %) — vs the athlete's previous 28 days, lower is better
-    hr_score = resting_hr_score(current, baseline)
-
-    # Trend (20 %) — 7-day lnRMSSD mean vs previous week, in SWC units
-    trend_score = ln_rmssd_trend_score(current, baseline)
-
-    # DFA α1 (10 %) — vs the athlete's previous 28 days, lower is better
-    dfa = dfa_alpha1_score(current, baseline)
-
-    score = 0.45 * rmssd_score + 0.25 * hr_score + 0.20 * trend_score + 0.10 * dfa
-
-    return float(np.clip(score, 0.0, 100.0))
+    return readiness_components(current, baseline).score
 
 
 # ======================
