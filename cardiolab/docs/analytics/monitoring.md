@@ -42,6 +42,35 @@ chosen measurements; they recommend at least 3 valid measurements a week).
 
 ---
 
+## Personal norm — `Baseline`
+
+`Baseline` also gives the athlete's usual values over the last `window` sessions, `poor`
+ones left out:
+
+```python
+baseline = Baseline(history=history, window=28)   # history in chronological order
+
+baseline.mean_rmssd(), baseline.std_rmssd()       # ms
+baseline.mean_ln_rmssd()                          # mean of the logarithms
+baseline.mean_hr()                                # bpm
+len(baseline.recent)                              # sessions actually used
+baseline.recent[0].date, baseline.recent[-1].date # period they cover
+```
+
+`recent`, `std_rmssd()` and `mean_ln_rmssd()` were added in v0.16.0. `std_rmssd()` is `None`
+with fewer than 2 sessions; both methods ignore a zero or missing RMSSD.
+
+**Not the reference of the readiness score.** The two answer different questions and may
+differ slightly:
+
+| | Personal norm (`Baseline`) | Reference of the readiness score |
+|---|---|---|
+| Window | last `window` **sessions**, today's included if it is in the history | the 28 **days** before the session |
+| After a break | reaches further back in time | fewer values, neutral (50) below 6 days |
+| Several sessions a day | each one counts | averaged into one daily value (lnRMSSD, HR) |
+
+---
+
 ## Interpreting the state
 
 | 7-day mean | 7-day CV | State | Reading |

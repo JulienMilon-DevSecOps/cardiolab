@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — Personal norm in `Baseline` (#86)
+
+* `Baseline.std_rmssd()`: sample standard deviation of RMSSD over the window; `None` with
+  fewer than 2 sessions.
+* `Baseline.mean_ln_rmssd()`: mean of the lnRMSSD values over the window.
+* `Baseline.recent`: the sessions of the window, to know how many were used and the period
+  they cover. It replaces the private `_get_recent()`.
+* The window counts sessions, `poor` ones left out. Existing values do not change.
+
 ### Added — Zones of the readiness score (#85)
 
 * `readiness_zone(score)` names the zone of a readiness score: `excellent_recovery` (≥ 65),

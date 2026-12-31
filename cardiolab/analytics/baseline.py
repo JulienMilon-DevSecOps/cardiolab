@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from cardiolab.analytics.monitoring import _ln_rmssd
 from cardiolab.protocols.resting import HRVFeatures
 
 
@@ -111,12 +113,13 @@ class Baseline:
             return []
         return [s for s in self.history if s.quality and s.quality.is_poor]
 
-    # ======================
-    # INTERNAL
-    # ======================
+    @property
+    def recent(self) -> list[HRVFeatures]:
+        """Sessions of the rolling window, in the order of ``history``.
 
-    def _get_recent(self) -> list[HRVFeatures]:
-        """Return the most recent usable sessions within the rolling window.
+        The window counts **sessions**, not days: after a break, it reaches
+        further back in time. The number of sessions and the first and last
+        dates tell what the statistics cover.
 
         Returns:
             The last ``window`` sessions of :attr:`sessions`, or all of them
@@ -170,7 +173,7 @@ class Baseline:
             sessions, or ``None`` if the history is empty.
 
         """
-        data = self._get_recent()
+        data = self.recent
 
         if not data:
             return None
@@ -189,13 +192,58 @@ class Baseline:
             sessions, or ``None`` if the history is empty.
 
         """
-        data = self._get_recent()
+        data = self.recent
 
         if not data:
             return None
 
         values = [r.rmssd for r in data]
         return float(np.median(values))
+
+    def std_rmssd(self) -> float | None:
+        """Compute the standard deviation of RMSSD over the rolling window.
+
+        Sample standard deviation (``ddof=1``): the usual spread of the
+        athlete's RMSSD around :meth:`mean_rmssd`. Sessions without a usable
+        RMSSD (zero, missing) are left out.
+
+        Added in 0.16.0.
+
+        Returns:
+            Standard deviation in milliseconds across the most recent
+            ``window`` sessions, or ``None`` with fewer than 2 values.
+
+        """
+        values = [
+            r.rmssd
+            for r in self.recent
+            if r.rmssd and math.isfinite(r.rmssd) and r.rmssd > 0
+        ]
+
+        if len(values) < 2:
+            return None
+
+        return float(np.std(values, ddof=1))
+
+    def mean_ln_rmssd(self) -> float | None:
+        """Compute the mean lnRMSSD over the rolling window.
+
+        Mean of the logarithms, not logarithm of the mean RMSSD. Sessions
+        without a usable value are left out.
+
+        Added in 0.16.0.
+
+        Returns:
+            Mean lnRMSSD across the most recent ``window`` sessions, or
+            ``None`` without any usable value.
+
+        """
+        values = [v for r in self.recent if (v := _ln_rmssd(r)) is not None]
+
+        if not values:
+            return None
+
+        return float(np.mean(values))
 
     def mean_hr(self) -> float | None:
         """Compute the mean heart rate over the rolling window.
@@ -205,7 +253,7 @@ class Baseline:
             sessions, or ``None`` if the history is empty.
 
         """
-        data = self._get_recent()
+        data = self.recent
 
         if not data:
             return None
@@ -226,7 +274,7 @@ class Baseline:
             is empty or all values are zero.
 
         """
-        data = self._get_recent()
+        data = self.recent
 
         if not data:
             return None
@@ -250,7 +298,7 @@ class Baseline:
             values exist.
 
         """
-        data = self._get_recent()
+        data = self.recent
 
         if not data:
             return None
