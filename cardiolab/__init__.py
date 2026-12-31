@@ -26,8 +26,8 @@ cardiolab.sports
 cardiolab.datasets
     Sample RR recordings shipped with the package (``load_sample()``).
 cardiolab.visualization
-    Matplotlib figures. Import separately to avoid loading matplotlib when
-    only the computational pipeline is needed::
+    Matplotlib figures, with the ``plots`` extra
+    (``pip install "cardiolab[plots]"``). Import separately::
 
         from cardiolab.visualization import plot_psd_welch, plot_hrv_radar
 
