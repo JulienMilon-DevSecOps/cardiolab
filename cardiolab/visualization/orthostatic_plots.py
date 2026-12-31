@@ -24,6 +24,7 @@ from cardiolab.visualization._quality import (
     session_qualities,
     supine_qualities,
 )
+from cardiolab.visualization._readiness import draw_readiness_bands, readiness_color
 
 _SUPINE_COLOR = "#2980b9"
 _TRANSITION_COLOR = "#e67e22"
@@ -249,8 +250,8 @@ def plot_orthostatic_dual_score_evolution(
 
     * **Readiness score** (top) — supine phase vs personal supine baseline [0–100],
       neutral at 50. A rolling-mean band is drawn when ≥ 3 sessions are available.
-      Zone bands: high fatigue (< 35), slight fatigue (35–45), normal (45–55),
-      good recovery (55–65), excellent (≥ 65).
+      Zone bands: the five zones of
+      :data:`~cardiolab.analytics.scoring.READINESS_ZONES`.
     * **Autonomic score** (bottom) — ΔHR + HF withdrawal composite [0–100].
       Zone bands: impaired (< 30), borderline (30–50), normal (50–70),
       good (70–85), excellent (≥ 85).
@@ -299,13 +300,7 @@ def plot_orthostatic_dual_score_evolution(
     fig, (ax_read, ax_auto) = plt.subplots(2, 1, figsize=figsize, sharex=True)
 
     # ── Panel 1: Readiness Score (supine vs baseline) ─────────────────────────
-    ax_read.axhspan(0.0, 35.0, color=_ZONE_RED, alpha=0.40, zorder=0)
-    ax_read.axhspan(35.0, 45.0, color=_ZONE_ORANGE, alpha=0.40, zorder=0)
-    ax_read.axhspan(45.0, 55.0, color=_ZONE_YELLOW, alpha=0.40, zorder=0)
-    ax_read.axhspan(55.0, 65.0, color=_ZONE_LIGHTGREEN, alpha=0.40, zorder=0)
-    ax_read.axhspan(65.0, 100.0, color=_ZONE_GREEN, alpha=0.40, zorder=0)
-    for y in (35.0, 45.0, 55.0, 65.0):
-        ax_read.axhline(y, color=GRAY, linewidth=0.7, linestyle=":", alpha=0.8)
+    draw_readiness_bands(ax_read, labels)
     ax_read.axhline(50.0, color=DARK, linewidth=0.9, linestyle="--", alpha=0.45)
 
     if n >= _ROLLING_WIN:
@@ -341,69 +336,12 @@ def plot_orthostatic_dual_score_evolution(
         **mk,
     )
     for x, s in zip(xs, read_scores, strict=False):
-        if s >= 65.0:
-            dot_c = _STANDING_COLOR
-        elif s >= 55.0:
-            dot_c = "#52be80"
-        elif s >= 45.0:
-            dot_c = _TRANSITION_COLOR
-        else:
-            dot_c = "#e74c3c"
+        dot_c = readiness_color(s)
         ax_read.scatter([x], [s], s=55, color=dot_c, zorder=5)
         ax_read.text(
             x, s + 2.5, f"{s:.0f}", ha="center", va="bottom", fontsize=7, color=dot_c
         )
 
-    ax_read.text(
-        n - 0.5,
-        17.5,
-        lbl(labels, "readiness_label_high_fatigue", "High fatigue"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-        alpha=0.8,
-    )
-    ax_read.text(
-        n - 0.5,
-        40.0,
-        lbl(labels, "readiness_label_slight_fatigue", "Slight fatigue"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-        alpha=0.8,
-    )
-    ax_read.text(
-        n - 0.5,
-        50.0,
-        lbl(labels, "readiness_label_normal", "Normal"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-        alpha=0.8,
-    )
-    ax_read.text(
-        n - 0.5,
-        60.0,
-        lbl(labels, "readiness_label_good_recovery", "Good recovery"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-        alpha=0.8,
-    )
-    ax_read.text(
-        n - 0.5,
-        82.5,
-        lbl(labels, "readiness_label_excellent", "Excellent"),
-        ha="right",
-        va="center",
-        fontsize=8,
-        color=GRAY,
-        alpha=0.8,
-    )
     ax_read.set_ylim(0.0, 100.0)
     ax_read.set_ylabel(
         lbl(labels, "readiness_score", "Readiness Score") + " (0–100)", fontsize=10

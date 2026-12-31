@@ -128,6 +128,32 @@ trend = 50                                  if |x| ≤ 1  (normal fluctuation)
 Neutral (50) with less than 14 days since the first measurement, or when either
 week has fewer than 3 measurements.
 
+### Zones of the score — `readiness_zone()`
+
+```python
+from cardiolab import READINESS_ZONES, readiness_zone
+
+readiness_zone(58.0)   # 'good_recovery'
+readiness_zone(None)   # None — also for nan
+```
+
+| Score | Zone |
+|-------|------|
+| ≥ 65 | `excellent_recovery` |
+| 55 to 65 | `good_recovery` |
+| 45 to 55 | `normal` |
+| 35 to 45 | `light_fatigue` |
+| < 35 | `high_fatigue` |
+
+- Lower bounds are **inclusive**, and the zone is that of the **exact** score: 64.9 is
+  `good_recovery` even where it is displayed as 65. An interface should show the
+  returned code, not work it out again from the rounded score.
+- The zones are centred on 50, the usual state. They apply to the resting score and to the
+  `readiness_score` of the orthostatic test, not to the other protocol scores, which rate
+  a result against absolute thresholds.
+- The bounds are cardiolab's: no study validates a cut-off for this score.
+- Display names: `labels["readiness_label_<zone>"]` in `LABELS_EN` and `LABELS_FR`.
+
 ### Early days
 
 Components without enough history stay at 50 and their weight is **not

@@ -30,7 +30,11 @@ from dotenv import load_dotenv
 
 from cardiolab.analytics.anomaly import detect_rmssd_anomaly
 from cardiolab.analytics.baseline import Baseline
-from cardiolab.analytics.scoring import readiness_score_composite, readiness_score_multi
+from cardiolab.analytics.scoring import (
+    readiness_score_composite,
+    readiness_score_multi,
+    readiness_zone,
+)
 from cardiolab.analytics.trends import trend_rmssd
 from cardiolab.database.repository import HRVRepository
 
@@ -93,17 +97,13 @@ def analyze() -> None:
     print(f"  Score multi       : {score_multi:.1f} / 100")
     print(f"  Score composite   : {score_composite:.1f} / 100")
 
-    label = (
-        "Very well recovered"
-        if score_multi >= 80
-        else "Normal recovery"
-        if score_multi >= 60
-        else "Mild fatigue"
-        if score_multi >= 40
-        else "Fatigued"
-        if score_multi >= 20
-        else "Overload — rest advised"
-    )
+    label = {
+        "excellent_recovery": "Excellent recovery",
+        "good_recovery": "Good recovery",
+        "normal": "Normal — usual state",
+        "light_fatigue": "Light fatigue",
+        "high_fatigue": "High fatigue — rest advised",
+    }[readiness_zone(score_multi)]
     print(f"  Interpretation    : {label}")
 
     # ── 4. Anomaly detection ──────────────────────────────────────────────────

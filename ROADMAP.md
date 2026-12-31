@@ -43,6 +43,7 @@ starts once the previous one is tagged. Each item maps to one GitLab issue
 | v0.14.0 | P2 | FIT files read with fitdecode instead of fitparse, CRC checked (#78) — **ready 2026-12-21** (identical results on ten real files) | — | No |
 | v0.14.1 | P1 | Absurd RR values dropped on reading, artefact correction without error (#79); Apple Health XML read with defusedxml (#80) — **ready 2026-12-21** | — | No |
 | v0.15.0 | P1 | `inspect_recording(max_beats=…)`: a recording with too many beats is refused once read, before any analysis (#81) — **ready 2026-12-21** | — | No |
+| v0.16.0 | P1 | Needs of cardioanalysis-api V-0.5.0 — **in progress**: zones of the readiness score (#85) ✅, personal baseline (#86), components of the score (#87), matplotlib as an extra (#82), mandatory `user_id` (#83) | — | No |
 
 ---
 

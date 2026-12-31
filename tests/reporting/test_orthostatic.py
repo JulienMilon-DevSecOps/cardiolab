@@ -396,9 +396,27 @@ class TestDualScoreColumnsHistory:
     def test_readiness_label_key_for_high_score(
         self, one_result: OrthostaticResult
     ) -> None:
-        """Score ≥ 65 → readiness_label = 'excellent'."""
+        """Score ≥ 65 → readiness_label = 'excellent_recovery'."""
         styler = table_orthostatic_history([one_result], readiness_scores=[68.0])
-        assert styler.data["readiness_label"].iloc[0] == "excellent"
+        assert styler.data["readiness_label"].iloc[0] == "excellent_recovery"
+
+    def test_no_readiness_label_without_score(
+        self, two_results: list[OrthostaticResult]
+    ) -> None:
+        """A session without a score has no zone, the other keeps its own."""
+        scores = [float("nan"), 40.0]
+        history = table_orthostatic_history(two_results, readiness_scores=scores)
+        assert list(history.data["readiness_label"]) == ["n/a", "light_fatigue"]
+        comparison = table_orthostatic_comparison(two_results, readiness_scores=scores)
+        column = comparison.data[("Autonomic response", "readiness_label")]
+        assert list(column) == ["n/a", "light_fatigue"]
+
+    def test_readiness_label_translated(self, one_result: OrthostaticResult) -> None:
+        """The zone code is displayed in the language of the labels."""
+        html = table_orthostatic_history(
+            [one_result], readiness_scores=[68.0], labels=LABELS_FR
+        ).to_html()
+        assert "Excellente récupération" in html
 
     def test_readiness_label_key_for_low_score(
         self, one_result: OrthostaticResult

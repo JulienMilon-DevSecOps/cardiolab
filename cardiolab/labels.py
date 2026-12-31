@@ -99,10 +99,10 @@ LABELS_EN: dict[str, str] = {
     "ortho_interp_excessive_vagal_withdrawal": "Excessive withdrawal",
     # ── Readiness label cell values ───────────────────────────────────────
     "readiness_label_high_fatigue": "High fatigue",
-    "readiness_label_slight_fatigue": "Slight fatigue",
+    "readiness_label_light_fatigue": "Light fatigue",
     "readiness_label_normal": "Normal",
     "readiness_label_good_recovery": "Good recovery",
-    "readiness_label_excellent": "Excellent",
+    "readiness_label_excellent_recovery": "Excellent recovery",
     # ── Autonomic label cell values ───────────────────────────────────────
     "autonomic_label_impaired": "Impaired",
     "autonomic_label_borderline": "Borderline",
@@ -146,10 +146,6 @@ LABELS_EN: dict[str, str] = {
     "sport_type": "Sport",
     "notes": "Notes",
     # ── Readiness / score zones ───────────────────────────────────────────────────────
-    "zone_score_very_good": "Very good (80–100)",
-    "zone_score_normal": "Normal (60–80)",
-    "zone_score_moderate_fatigue": "Moderate fatigue (40–60)",
-    "zone_score_fatigued": "Fatigued (0–40)",
     "zone_score_low": "Low",
     "zone_score_moderate": "Moderate",
     "zone_score_good": "Good",
@@ -262,10 +258,10 @@ LABELS_FR: dict[str, str] = {
     "ortho_interp_excessive_vagal_withdrawal": "Retrait vagal excessif",
     # ── Valeurs de cellule readiness label ────────────────────────────────
     "readiness_label_high_fatigue": "Fatigue élevée",
-    "readiness_label_slight_fatigue": "Légère fatigue",
+    "readiness_label_light_fatigue": "Légère fatigue",
     "readiness_label_normal": "Normal",
-    "readiness_label_good_recovery": "Bonne récup.",
-    "readiness_label_excellent": "Excellent",
+    "readiness_label_good_recovery": "Bonne récupération",
+    "readiness_label_excellent_recovery": "Excellente récupération",
     # ── Valeurs de cellule autonomic label ────────────────────────────────
     "autonomic_label_impaired": "Altérée",
     "autonomic_label_borderline": "Limite",
@@ -309,10 +305,6 @@ LABELS_FR: dict[str, str] = {
     "sport_type": "Sport",
     "notes": "Notes",
     # ── Zones repos / score ──────────────────────────────────────────────────────
-    "zone_score_very_good": "Très bien (80–100)",
-    "zone_score_normal": "Normal (60–80)",
-    "zone_score_moderate_fatigue": "Fatigue modérée (40–60)",
-    "zone_score_fatigued": "Fatigué(e) (0–40)",
     "zone_score_low": "Faible",
     "zone_score_moderate": "Modéré",
     "zone_score_good": "Bon",
