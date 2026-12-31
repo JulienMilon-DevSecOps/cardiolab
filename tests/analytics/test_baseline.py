@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
+import pytest
 
 from cardiolab.analytics.baseline import Baseline
 from cardiolab.protocols.resting import HRVFeatures
+from cardiolab.signals.quality import SignalQuality
 
 
 class TestBaselineInitialization:
@@ -138,29 +142,29 @@ class TestBaselineFromRestingResults:
 class TestBaselineStatistics:
     """Test suite for baseline statistical methods."""
 
-    def test_get_recent_default_window(self, baseline_7days):
-        """Test _get_recent with default window."""
-        recent = baseline_7days._get_recent()
+    def test_recent_default_window(self, baseline_7days):
+        """Test recent with default window."""
+        recent = baseline_7days.recent
 
         assert len(recent) == 7
         assert all(isinstance(f, HRVFeatures) for f in recent)
 
-    def test_get_recent_all_data_if_less_than_window(self, baseline_insufficient_data):
-        """Test _get_recent returns all data if < window size."""
-        recent = baseline_insufficient_data._get_recent()
+    def test_recent_all_data_if_less_than_window(self, baseline_insufficient_data):
+        """Test recent returns all data if < window size."""
+        recent = baseline_insufficient_data.recent
 
         assert len(recent) <= baseline_insufficient_data.window
 
-    def test_get_recent_exact_window_size(self, baseline_30days):
-        """Test _get_recent returns exactly window size when history is larger."""
-        recent = baseline_30days._get_recent()
+    def test_recent_exact_window_size(self, baseline_30days):
+        """Test recent returns exactly window size when history is larger."""
+        recent = baseline_30days.recent
 
         assert len(recent) == baseline_30days.window
 
-    def test_get_recent_multiple_calls(self, baseline_7days):
-        """Test that repeated _get_recent calls are consistent."""
-        recent1 = baseline_7days._get_recent()
-        recent2 = baseline_7days._get_recent()
+    def test_recent_multiple_calls(self, baseline_7days):
+        """Test that repeated recent calls are consistent."""
+        recent1 = baseline_7days.recent
+        recent2 = baseline_7days.recent
 
         assert len(recent1) == len(recent2)
         assert all(
@@ -299,7 +303,7 @@ class TestBaselineValidation:
 
         # Test with window=14
         baseline = Baseline(history=features, window=14)
-        recent = baseline._get_recent()
+        recent = baseline.recent
 
         assert len(recent) == 14
 
@@ -328,7 +332,7 @@ class TestBaselineValidation:
         ]
 
         baseline = Baseline(history=features, window=30)
-        recent = baseline._get_recent()
+        recent = baseline.recent
 
         assert len(recent) == 30
         # Operations should be fast
@@ -367,7 +371,7 @@ class TestBaselineIntegration:
         baseline = Baseline.from_features(features)
 
         # Retrieve recent
-        recent = baseline._get_recent()
+        recent = baseline.recent
 
         # Compute stats
         mean_rmssd = baseline.mean_rmssd()
@@ -401,3 +405,96 @@ class TestBaselineIntegration:
         if rolling and len(rolling) > 1:
             # Should show some variation
             assert len(set(rolling)) > 1  # Not all values identical
+
+
+def _session(day: int, rmssd: float | None, ln_rmssd: float = 0.0, **kwargs):
+    """Session of May 2026 with the given RMSSD."""
+    return HRVFeatures(
+        date=f"2026-05-{day:02d}",
+        rmssd=rmssd,
+        ln_rmssd=ln_rmssd,
+        mean_hr=60.0,
+        sdnn=60.0,
+        pnn50=0.2,
+        vlf=300.0,
+        lf=500.0,
+        hf=400.0,
+        lf_hf=1.25,
+        hf_pct=0.33,
+        lf_nu=0.55,
+        hf_nu=0.45,
+        **kwargs,
+    )
+
+
+class TestPersonalNorm:
+    """recent, std_rmssd() and mean_ln_rmssd()."""
+
+    def test_values(self):
+        """Sample SD, and mean of the logarithms (not log of the mean)."""
+        baseline = Baseline.from_features(
+            [_session(1, 40.0), _session(2, 50.0), _session(3, 60.0)]
+        )
+        assert baseline.std_rmssd() == pytest.approx(10.0)
+        assert baseline.mean_ln_rmssd() == pytest.approx(3.898, abs=5e-4)
+        assert baseline.mean_ln_rmssd() != pytest.approx(math.log(50.0), abs=5e-3)
+
+    def test_empty(self):
+        """No history, no value."""
+        baseline = Baseline()
+        assert baseline.recent == []
+        assert baseline.std_rmssd() is None
+        assert baseline.mean_ln_rmssd() is None
+
+    def test_single_session(self):
+        """One session has a mean but no spread."""
+        baseline = Baseline.from_features([_session(1, 50.0)])
+        assert baseline.std_rmssd() is None
+        assert baseline.mean_ln_rmssd() == pytest.approx(math.log(50.0))
+
+    def test_only_the_window_counts(self):
+        """Sessions older than the window have no effect."""
+        old = [_session(d, 200.0) for d in (1, 2)]
+        last = [_session(3, 40.0), _session(4, 50.0), _session(5, 60.0)]
+        baseline = Baseline(history=old + last, window=3)
+        assert baseline.recent == last
+        assert baseline.std_rmssd() == pytest.approx(10.0)
+        assert baseline.mean_ln_rmssd() == pytest.approx(3.898, abs=5e-4)
+
+    def test_window_counts_sessions_not_days(self):
+        """A break does not shorten the window; the dates tell the period."""
+        baseline = Baseline.from_features([_session(28, 60.0), _session(1, 40.0)])
+        assert [s.date for s in baseline.recent] == ["2026-05-01", "2026-05-28"]
+
+    def test_poor_session(self):
+        """A poor session is left out, unless asked for."""
+        sessions = [
+            _session(1, 40.0),
+            _session(2, 50.0),
+            _session(3, 60.0),
+            _session(4, 200.0, quality=SignalQuality("poor", 9.0, True, 300, 300.0)),
+        ]
+        baseline = Baseline.from_features(sessions)
+        assert baseline.recent == sessions[:3]
+        assert baseline.std_rmssd() == pytest.approx(10.0)
+
+        with_poor = Baseline.from_features(sessions, include_poor=True)
+        assert with_poor.recent == sessions
+        assert with_poor.std_rmssd() > 70.0
+        assert with_poor.mean_ln_rmssd() > baseline.mean_ln_rmssd()
+
+    @pytest.mark.parametrize("missing", [0.0, None, float("nan")])
+    def test_unusable_rmssd(self, missing):
+        """A zero or missing RMSSD does not enter the new statistics."""
+        good = [_session(1, 40.0), _session(2, 50.0), _session(3, 60.0)]
+        baseline = Baseline(history=[*good, _session(4, missing)])
+        assert baseline.std_rmssd() == pytest.approx(10.0)
+        assert baseline.mean_ln_rmssd() == pytest.approx(3.898, abs=5e-4)
+
+        assert Baseline(history=[_session(1, missing)]).mean_ln_rmssd() is None
+
+    def test_reading_does_not_change_the_history(self):
+        """Changing the returned list leaves the history as it was."""
+        baseline = Baseline.from_features([_session(1, 40.0), _session(2, 50.0)])
+        baseline.recent.clear()
+        assert len(baseline.history) == 2
