@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security — `user_id` required to change or delete a session (#83)
+
+* **Signatures changed**: `update_training_session(user_id, activity_id, **fields)` and
+  `delete_training_session(user_id, activity_id)`. They filtered on `activity_id` only, so
+  a call could change the session of another user.
+* For a session of another user, nothing changes and they return `False`, as for a session
+  that does not exist. An empty `user_id` raises `ValueError`.
+* A call with the former arguments raises `TypeError` before any query.
+* No migration, no reprocessing needed.
+
 ### Changed — matplotlib is optional: `cardiolab[plots]` (#82)
 
 * **`pip install cardiolab` no longer installs matplotlib nor Pillow.** To draw charts:
