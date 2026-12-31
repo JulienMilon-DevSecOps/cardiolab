@@ -58,16 +58,20 @@ or, in a project managed with [uv](https://docs.astral.sh/uv/):
 uv add cardiolab
 ```
 
-The core needs only numpy, scipy, matplotlib and defusedxml (safe XML reading). Optional extras add features:
+The core needs only numpy, scipy and defusedxml (safe XML reading). Optional extras add features:
 
 | Extra | Adds | Install |
 |-------|------|---------|
-| `analysis` | pandas report tables, DataFrame exports | `pip install "cardiolab[analysis]"` |
+| `plots` | Charts and dashboards, `cardiolab.visualization` (matplotlib) | `pip install "cardiolab[plots]"` |
+| `analysis` | pandas report tables, DataFrame exports (includes matplotlib, for the cell colours) | `pip install "cardiolab[analysis]"` |
 | `database` | PostgreSQL storage (psycopg2) | `pip install "cardiolab[database]"` |
 | `garmin` | Garmin `.fit` files (fitdecode) | `pip install "cardiolab[garmin]"` |
 
-Combine them as needed: `pip install "cardiolab[analysis,garmin]"` —
-with uv: `uv add "cardiolab[analysis,garmin]"`.
+Combine them as needed: `pip install "cardiolab[plots,garmin]"` —
+with uv: `uv add "cardiolab[plots,garmin]"`.
+
+> **Since 0.16.0**, `pip install cardiolab` no longer installs matplotlib. If you draw
+> charts, install `cardiolab[plots]`.
 
 ---
 
@@ -201,7 +205,7 @@ The other protocols follow the same pattern: one function, one result dataclass 
 ## Visualization
 
 `cardiolab.visualization` returns matplotlib figures (`fig.savefig(...)`), with English or
-French labels:
+French labels. It needs the `plots` extra (`pip install "cardiolab[plots]"`):
 
 | Module | Charts |
 |--------|--------|
