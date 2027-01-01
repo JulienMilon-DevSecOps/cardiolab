@@ -233,6 +233,7 @@ class TestExtractTrainingSessionGarmin:
         assert set(result.keys()) == {
             "start_time",
             "duration_min",
+            "elapsed_min",
             "hr_mean",
             "hr_max",
             "hr_peak",
@@ -290,6 +291,67 @@ class TestExtractTrainingSessionGarmin:
             pytest.raises(ImportError, match="fitdecode"),
         ):
             extract_training_session_garmin(path)
+
+
+class TestExtractTrainingSessionGarminDuration:
+    """Duration without the pauses, read from the watch's timer (v0.17.2)."""
+
+    # 20 min of ride, 10 min stopped, 30 min of ride: 60 min elapsed
+    _ROWS = [
+        {"timestamp": START + timedelta(minutes=m), "heart_rate": 140}
+        for m in (*range(21), *range(30, 61))
+    ]
+
+    def _durations(self, fit, **messages):
+        s = extract_training_session_garmin(fit(records=self._ROWS, **messages))
+        return s["duration_min"], s["elapsed_min"]
+
+    def test_pause_excluded(self, fit):
+        """The duration is the timer; the elapsed time keeps the pause."""
+        assert self._durations(fit, timers=[3000.0]) == (50.0, 60.0)
+
+    @pytest.mark.parametrize(
+        "messages",
+        [{}, {"session": ("cycling", None)}, {"timers": [None]}, {"timers": [0.0]}],
+        ids=["no session", "no timer field", "invalid timer", "zero timer"],
+    )
+    def test_no_usable_timer(self, fit, messages):
+        """Without a usable timer, the time between the records is kept."""
+        assert self._durations(fit, **messages) == (60.0, 60.0)
+
+    def test_multisport_sums_the_timers(self, fit):
+        """The timers of several sessions add up; the sport is the first one."""
+        path = fit(
+            records=self._ROWS, session=("running", None), timers=[900, 120, 1800]
+        )
+        result = extract_training_session_garmin(path)
+        assert result["duration_min"] == 47.0
+        assert result["sport"] == "running"
+
+    @pytest.mark.parametrize("missing", [None, 0.0])
+    def test_multisport_with_a_missing_timer(self, fit, missing):
+        """One session without timer: the sum would be too short, not used."""
+        assert self._durations(fit, timers=[1200.0, missing]) == (60.0, 60.0)
+
+    def test_repeated_session_message(self, fit):
+        """A timer longer than the activity is wrong, not used."""
+        assert self._durations(fit, timers=[3000.0, 3000.0]) == (60.0, 60.0)
+
+    def test_margin(self, fit):
+        """The timer may exceed the records by one minute, no more."""
+        assert self._durations(fit, timers=[3660.0]) == (61.0, 61.0)
+        assert self._durations(fit, timers=[3661.0]) == (60.0, 60.0)
+
+    def test_elapsed_never_below_the_duration(self, fit):
+        """A timer one second longer than the records gives no negative pause."""
+        duration, elapsed = self._durations(fit, timers=[3601.0])
+        assert duration == elapsed == pytest.approx(60.02)
+
+    def test_records_unchanged(self, fit):
+        """FitRecords keeps the elapsed time, and carries the timer."""
+        rec = parse_fit_records(fit(records=self._ROWS, timers=[3000.0]))
+        assert rec.duration_sec == 3600.0
+        assert rec.timer_sec == 3000.0
 
 
 class TestExtractTrainingSessionGarminSport:

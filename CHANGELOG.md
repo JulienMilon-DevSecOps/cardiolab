@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — duration of a `.fit` session without its pauses (#94)
+
+* `extract_training_session_garmin()`: `duration_min` is now the time of the watch's timer
+  (`total_timer_time`), no longer the time between the first and the last record. Pauses are
+  not counted any more, so the load of a session with pauses is lower. Without a usable
+  timer, the duration is the same as before. Sessions already saved are not changed.
+* New key `elapsed_min`: time between the first and the last record, pauses included.
+* `FitRecords.timer_sec`: time of the timer, `None` without a usable value.
+
 ## [0.17.1] - 2027-01-01
 
 ### Changed — code maintenance, same results (#93)

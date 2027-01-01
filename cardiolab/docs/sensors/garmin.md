@@ -141,11 +141,20 @@ print(f"{len(rr)} intervalles | HR moyen : {rr.mean_hr:.0f} bpm")
 from cardiolab.sensors_tools.garmin import extract_training_session_garmin
 
 session = extract_training_session_garmin("datasets/raw/garmin/activity.fit")
-print(f"Durée : {session['duration_min']:.1f} min")
+print(f"Durée : {session['duration_min']:.1f} min (pauses comprises : {session['elapsed_min']:.1f})")
 print(f"FC moy : {session['hr_mean']} bpm | FC max : {session['hr_max']} bpm")
 print(f"Puissance moy : {session['power_mean']} W | max : {session['power_max']} W")
 print(f"Sport : {session['sport']} (valeur FIT : {session['sport_raw']})")
 ```
+
+**EN:** Since v0.17.2 `duration_min` is the time of the watch's timer, **pauses excluded**;
+`elapsed_min` is the time between the first and the last record, pauses included. The timers
+of a multisport file are summed. When the timer is missing, zero, or more than one minute
+longer than the records, `duration_min` is the time between the records, as before.  
+**FR :** Depuis la v0.17.2, `duration_min` est le chrono de la montre, **hors pauses** ;
+`elapsed_min` est la durée entre le premier et le dernier point, pauses comprises. Les
+chronos d'un fichier multisport s'additionnent. Si le chrono est absent, nul, ou dépasse les
+points de plus d'une minute, `duration_min` est la durée entre les points, comme avant.
 
 **EN:** Since v0.6.0 the heart rate is optional (`hr_mean` / `hr_max` are `None` for a file
 recorded without it, e.g. by an indoor app), heart rate values of 0 (drop-outs) are ignored,

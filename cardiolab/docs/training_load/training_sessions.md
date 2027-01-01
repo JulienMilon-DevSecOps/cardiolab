@@ -18,7 +18,7 @@ A session captures the minimum information needed to compute training load:
 |-------|------|----------|-------------|
 | `user_id` | `TEXT` | yes | UUID identifying the athlete |
 | `date` | `DATE` | yes | Date of the session |
-| `duration_min` | `FLOAT` | recommended | Session duration in **minutes** |
+| `duration_min` | `FLOAT` | recommended | Session duration in **minutes**, pauses excluded |
 | `sport_type` | `TEXT` | optional | Code of the sports reference list (`"running"`, `"cycling"`, `"strength"`…) — validated on save, see [sports.md](sports.md) |
 | `trimp` | `FLOAT` | nullable | Training Impulse — computed separately, stored here |
 | `notes` | `TEXT` | optional | Free text (perceived exertion, conditions, …) |
@@ -116,6 +116,10 @@ try:
 except DuplicateSessionError:
     print("Already imported")   # nothing written, the transaction stays usable
 ```
+
+`duration_min` is the time of the watch's timer, pauses excluded, since v0.17.2: the load is
+proportional to it. `s["elapsed_min"]` includes the pauses. Sessions imported with an earlier
+version keep their duration; correct it with `update_training_session`, then recompute the load.
 
 `start_time` must have a time zone (`ValueError` otherwise). Sessions imported before
 v0.17.0 have no start time: importing their file again creates a second session. The same
