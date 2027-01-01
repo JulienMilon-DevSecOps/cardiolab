@@ -321,7 +321,7 @@ def plot_longitudinal_heatmap(
     if hrr_results is not None:
         _col([r.hrr_60 for r in hrr_results], "HRR1\n(bpm)", True)
     if vo2max_results is not None:
-        _col([_vo2max_best(r) for r in vo2max_results], "VO2max\n(mL/kg/min)", True)
+        _col([r.best_estimate for r in vo2max_results], "VO2max\n(mL/kg/min)", True)
     if drift_results is not None:
         _col([abs(r.drift_rate) for r in drift_results], "Drift\n(bpm/min)", False)
     if coherence_results is not None:
@@ -1290,7 +1290,7 @@ def _draw_vo2max_gauge_ax(ax: plt.Axes, result: VO2maxResult, title: str = "") -
         )
     )
 
-    best = _vo2max_best(result)
+    best = result.best_estimate
     val = max(0.0, min(best, _VO2_MAX))
     a = math.radians(_vo2max_angle(val))
     ax.plot(
@@ -1427,13 +1427,6 @@ def _vo2max_angle(value: float) -> float:
     """Convert a VO2max value (mL/kg/min) to a gauge angle (0–180°)."""
     clamped = max(0.0, min(value, _VO2_MAX))
     return 180.0 - (clamped / _VO2_MAX) * 180.0
-
-
-def _vo2max_best(result: VO2maxResult) -> float:
-    """Return the best VO2max estimate: Uth if available, else ln-RMSSD."""
-    if not math.isnan(result.vo2max_uth):
-        return result.vo2max_uth
-    return result.vo2max_ln_rmssd
 
 
 def _drift_windows(rr: RRSeries, window_sec: float) -> tuple[np.ndarray, np.ndarray]:

@@ -48,6 +48,9 @@ DB_PASSWORD=votre_mot_de_passe
 | [08](08_full_pipeline.ipynb) | **Pipeline quotidien complet** — de l'import à la décision | `datasets/raw/resting/` | ✅ |
 | [09](09_sensors.ipynb) | **Capteurs** — Polar, HRV4Training, Apple Watch, Garmin → HRV → DB | `datasets/raw/*/` | ✅ |
 
+Sans fichier dans `datasets/raw/`, les notebooks 01, 03, 04, 05 et 08 utilisent les
+échantillons livrés avec le package.
+
 **Ordre recommandé pour une première utilisation :**
 `00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09`
 

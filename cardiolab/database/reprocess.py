@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from cardiolab._values import iso_day
 from cardiolab.analytics.baseline import Baseline
 from cardiolab.analytics.scoring import (
     SCORED_PROTOCOLS,
@@ -578,7 +579,7 @@ def _reprocess_training_loads(
     sessions = [
         s
         for s in repo.load_training_sessions(user_id)
-        if since is None or str(s["date"])[:10] >= since
+        if since is None or iso_day(s["date"]) >= since
     ]
     changes = _load_changes(sessions, profile, scores)
     for s, new, status in changes:
@@ -586,7 +587,7 @@ def _reprocess_training_loads(
         report.sessions.append(
             SessionChange(
                 "training",
-                str(s["date"])[:10],
+                iso_day(s["date"]),
                 status,
                 before={"trimp": old, "load_method": method},
                 after={"trimp": new, "load_method": method},
@@ -620,7 +621,7 @@ def _load_changes(
         new = session_load(
             profile.get("load_method") or "hrv",
             s.get("duration_min"),
-            readiness=scores.get(str(s["date"])[:10]),
+            readiness=scores.get(iso_day(s["date"])),
             hr_mean=s.get("hr_mean"),
             hr_max=profile.get("hr_max"),
             hr_rest=profile.get("hr_rest"),

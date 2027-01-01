@@ -9,6 +9,7 @@ from datetime import date as _date
 
 from psycopg2 import sql
 
+from cardiolab._values import iso_day, to_day
 from cardiolab.database._rows import (
     OrthostaticRecord,
     _build_ortho_row,
@@ -307,7 +308,7 @@ class _ProtocolsMixin:
             value = float(score)
             if not math.isfinite(value) or not 0.0 <= value <= 100.0:
                 raise ValueError(f"Readiness score must be in [0, 100], got {value}")
-            by_day[_date.fromisoformat(str(day)[:10])] = value
+            by_day[to_day(day)] = value
         conn = self._conn_or_raise()
         if not by_day:
             return 0
@@ -362,7 +363,7 @@ class _ProtocolsMixin:
             cur.execute(query, (user_id,))
             rows = cur.fetchall()
         return {
-            str(day)[:10]: float(score) for day, score in rows if math.isfinite(score)
+            iso_day(day): float(score) for day, score in rows if math.isfinite(score)
         }
 
     # ── Cardiac coherence ─────────────────────────────────────────────────
@@ -824,7 +825,7 @@ class _ProtocolsMixin:
             )
         if not isinstance(user_id, str) or not user_id.strip():
             raise ValueError("user_id must be a non-empty string")
-        day = str(date)[:10]  # ISO string, date or datetime
+        day = iso_day(date)  # ISO string, date or datetime
         result_table = getattr(self, MEASUREMENT_PROTOCOLS[protocol].table_attr)
         deletions = (
             (result_table, "date = %s", (user_id, day)),

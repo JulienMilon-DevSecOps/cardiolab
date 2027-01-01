@@ -54,6 +54,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
+from cardiolab._values import to_day
 from cardiolab.protocols.resting import HRVFeatures
 
 WINDOW_DAYS = 7
@@ -107,7 +108,7 @@ def _day(value) -> date | None:
     """Calendar day of an ISO date / datetime string (``None`` if missing)."""
     if not value:
         return None
-    return date.fromisoformat(str(value)[:10])
+    return to_day(value)
 
 
 def _ln_rmssd(session: HRVFeatures) -> float | None:

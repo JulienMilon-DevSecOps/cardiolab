@@ -251,7 +251,7 @@ def plot_vo2max_evolution(
         )
     session_labels = session_labels or default_labels(results)
 
-    best = np.array([_best_estimate(r) for r in results])
+    best = np.array([r.best_estimate for r in results])
     categories = [r.fitness_category for r in results]
     y_max = max(_VO2MAX_MAX_GAUGE, float(np.max(best)) * 1.15)
 
@@ -355,7 +355,7 @@ def plot_vo2max_gauge(
     """
     check_type(result, VO2maxResult, "result")
 
-    best = _best_estimate(result)
+    best = result.best_estimate
     gauge_width = _GAUGE_R_OUTER - _GAUGE_R_INNER
 
     fig, ax = plt.subplots(figsize=figsize)
@@ -494,10 +494,3 @@ def _angle_from_vo2max(value: float) -> float:
     """
     clamped = max(0.0, min(value, _VO2MAX_MAX_GAUGE))
     return 180.0 - (clamped / _VO2MAX_MAX_GAUGE) * 180.0
-
-
-def _best_estimate(result: VO2maxResult) -> float:
-    """Return the best available VO2max estimate: Uth, otherwise ln-RMSSD."""
-    if not math.isnan(result.vo2max_uth):
-        return result.vo2max_uth
-    return result.vo2max_ln_rmssd
