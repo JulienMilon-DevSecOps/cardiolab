@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import math
 import os
 import warnings
@@ -20,10 +21,13 @@ from cardiolab.analytics.scoring import (
 from cardiolab.database.reprocess import (
     ReprocessReport,
     SessionChange,
+    TrainingLoadReport,
     analyse_session,
+    recompute_training_loads,
     reprocess_sessions,
 )
 from cardiolab.datasets import load_sample
+from cardiolab.protocols.orthostatic import orthostatic_hrv
 from cardiolab.protocols.resting import HRVFeatures, resting_hrv
 from cardiolab.protocols.vo2max import vo2max_from_hrv
 from cardiolab.signals.rr import RRSeries
@@ -503,14 +507,23 @@ class _RepoWithLoads(FakeRepo):
         """Return copies of the sessions."""
         return [dict(s) for s in self.sessions]
 
-    def update_training_session(self, user_id, activity_id, **fields):
-        """Update one session of the reprocessed user."""
+    def load_readiness_scores(self, user_id, protocol):
+        """Return the stored scores of a protocol."""
+        name = "score" if protocol == "resting" else "readiness_score"
+        return {
+            date: getattr(r, name)
+            for date, r in self.results.get(protocol, {}).items()
+            if getattr(r, name) is not None
+        }
+
+    def update_training_loads(self, user_id, loads):
+        """Update the loads of the reprocessed user."""
         self.updated_users.add(user_id)
         for s in self.sessions:
-            if s["activity_id"] == activity_id:
-                s.update(fields)
-        self.writes.append(("training", activity_id))
-        return True
+            if s["activity_id"] in loads:
+                s["trimp"] = loads[s["activity_id"]]
+        self.writes.extend(("training", activity_id) for activity_id in loads)
+        return len(loads)
 
 
 @pytest.mark.unit
@@ -604,3 +617,161 @@ class TestTrainingLoads:
         report = reprocess_sessions(repo, "u", dry_run=False)
         assert repo.sessions[0]["trimp"] == 99.0
         assert any("profile" in n for n in report.notes)
+
+    def test_stored_scores_without_raw(self):
+        """No raw recording at all: stored scores used, loads not cleared (#90)."""
+        repo = self._repo("hrv")
+        repo.raw.clear()
+        repo.results["resting"]["2099-11-03"].score = 40.0
+        reprocess_sessions(repo, "u", dry_run=False)
+        assert repo.sessions[0]["trimp"] == pytest.approx(36.0)
+
+    def test_recompute_matches_reprocess(self):
+        """Same loads as a full reprocessing once the stored scores are current."""
+        for method in ("hrv", "banister", "rpe"):
+            repo = self._repo(method, hr_max=185, hr_rest=50, sex="female")
+            reprocess_sessions(repo, "u", dry_run=False)
+            expected = copy.deepcopy(repo.sessions)
+            for s in repo.sessions:
+                s["trimp"] = 1.0
+            recompute_training_loads(repo, "u")
+            assert repo.sessions == expected
+
+    def test_recompute_report(self):
+        """Counts per case; a dry run writes nothing; a second run changes nothing."""
+        repo = self._repo("rpe")
+        repo.writes.clear()
+        dry = recompute_training_loads(repo, "u", dry_run=True)
+        assert dry == TrainingLoadReport("rpe", 1, 0, 1, 1, True)
+        assert repo.writes == []
+        assert recompute_training_loads(repo, "u") == TrainingLoadReport(
+            "rpe", 1, 0, 1, 1, False
+        )
+        assert [s["trimp"] for s in repo.sessions] == [300.0, None]
+        repo.writes.clear()
+        again = recompute_training_loads(repo, "u")
+        assert again == TrainingLoadReport("rpe", 0, 1, 1, 0, False)
+        assert repo.writes == []
+        assert json.loads(json.dumps(again.to_dict())) == again.to_dict()
+
+    def test_recompute_without_profile(self):
+        """Without a profile, no load is touched."""
+        repo = self._repo("rpe")
+        repo.profile = None
+        assert recompute_training_loads(repo, "u") == TrainingLoadReport(None)
+        assert repo.sessions[0]["trimp"] == 99.0
+
+    def test_recompute_inconsistent_profile(self):
+        """Maximal HR below the resting HR: refused before any write."""
+        repo = self._repo("banister", hr_max=45, hr_rest=50)
+        repo.writes.clear()
+        with pytest.raises(ValueError, match="hr_max"):
+            recompute_training_loads(repo, "u")
+        assert repo.writes == []
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.getenv("DB_HOST_TEST"), reason="Requires DB_HOST_TEST")
+class TestRecomputeLoadsIntegration:
+    """recompute_training_loads() in a temporary schema created by the migrations."""
+
+    @pytest.fixture
+    def repo(self):
+        """Yield a repository with two users, two protocols and three sessions each."""
+        import psycopg2
+
+        from cardiolab.database import HRVRepository, run_migrations
+
+        conn = psycopg2.connect(
+            host=os.environ["DB_HOST_TEST"],
+            dbname=os.environ["DB_NAME_TEST"],
+            user=os.environ["DB_USER_TEST"],
+            password=os.environ["DB_PASSWORD_TEST"],
+            port=int(os.environ.get("DB_PORT_TEST", "5432")),
+        )
+        try:
+            with conn.cursor() as cur:
+                cur.execute("CREATE TEMP TABLE _cardiolab_schema_init (x int);")
+                cur.execute("SET search_path TO pg_temp;")
+            conn.commit()
+            run_migrations(conn)
+            repo = HRVRepository("h", "db", "u", "p")
+            repo._conn = conn
+            for user in ("me", "other"):
+                repo.save_user_profile(user, hr_max=185, hr_rest=50, sex="male")
+                features = resting_hrv(load_sample("resting", 0))
+                features.date, features.score = "2099-11-01", 40.0
+                repo.save_features(features, user_id=user)
+                test = orthostatic_hrv(load_sample("orthostatic", 0))
+                repo.save_orthostatic(test, user_id=user, date="2099-11-01")
+                repo.update_orthostatic_readiness(user, {"2099-11-01": 70.0})
+                # Complete, without HR nor RPE, and a day without measurement
+                repo.save_training_session(
+                    user, "2099-11-01", 60, trimp=99.0, rpe=5, hr_mean=140
+                )
+                repo.save_training_session(user, "2099-11-01", 30, trimp=99.0)
+                repo.save_training_session(user, "2099-11-02", 20, trimp=99.0, rpe=2)
+            conn.commit()
+            yield repo
+        finally:
+            conn.rollback()
+            conn.close()
+
+    @staticmethod
+    def _loads(repo, user="me"):
+        """Return the loads by duration."""
+        return {
+            s["duration_min"]: s["trimp"] for s in repo.load_training_sessions(user)
+        }
+
+    def test_methods_and_protocol(self, repo):
+        """Each change of profile applies to every session of this user only."""
+        report = recompute_training_loads(repo, "me")
+        assert report == TrainingLoadReport("hrv", 2, 0, 1, 1)
+        assert self._loads(repo) == {60: pytest.approx(36), 30: pytest.approx(18)} | {
+            20: None
+        }
+
+        repo.update_user_profile("me", primary_protocol="orthostatic")
+        recompute_training_loads(repo, "me")
+        assert self._loads(repo)[60] == pytest.approx(18)
+
+        repo.update_user_profile("me", load_method="rpe")
+        report = recompute_training_loads(repo, "me")
+        assert report == TrainingLoadReport("rpe", 2, 0, 1, 1)
+        assert self._loads(repo) == {60: 300, 30: None, 20: 40}
+
+        repo.update_user_profile("me", load_method="banister")
+        recompute_training_loads(repo, "me")
+        before = self._loads(repo)
+        repo.update_user_profile("me", hr_max=200)
+        recompute_training_loads(repo, "me")
+        assert self._loads(repo)[60] < before[60]
+        assert self._loads(repo)[30] is self._loads(repo)[20] is None
+
+        assert recompute_training_loads(repo, "me").changed == 0
+        assert set(self._loads(repo, "other").values()) == {99.0}
+
+    def test_dry_run_and_rollback(self, repo):
+        """A dry run writes nothing; profile and loads are undone together."""
+        assert recompute_training_loads(repo, "me", dry_run=True).changed == 2
+        assert set(self._loads(repo).values()) == {99.0}
+        repo.update_user_profile("me", load_method="rpe")
+        recompute_training_loads(repo, "me")
+        repo._conn.rollback()
+        assert repo.load_user_profile("me")["load_method"] == "hrv"
+        assert set(self._loads(repo).values()) == {99.0}
+
+    def test_bulk_methods(self, repo):
+        """Only the user's own sessions are written; scores read per protocol."""
+        theirs = repo.load_training_sessions("other")[0]["activity_id"]
+        mine = repo.load_training_sessions("me")[0]["activity_id"]
+        assert repo.update_training_loads("me", {theirs: 1.0, mine: 2.0}) == 1
+        assert repo.update_training_loads("me", {}) == 0
+        assert set(self._loads(repo, "other").values()) == {99.0}
+        with pytest.raises(ValueError, match="user_id"):
+            repo.update_training_loads("", {mine: 1.0})
+        assert repo.load_readiness_scores("me", "resting") == {"2099-11-01": 40.0}
+        assert repo.load_readiness_scores("me", "orthostatic") == {"2099-11-01": 70.0}
+        with pytest.raises(ValueError, match="protocol"):
+            repo.load_readiness_scores("me", "drift")
