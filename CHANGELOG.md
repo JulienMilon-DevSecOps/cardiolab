@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] - 2027-01-01
+
 ### Changed — code maintenance, same results (#93)
 
 * `analytics/training_load.py` split into three modules: `load_methods`, `load_summaries` and
