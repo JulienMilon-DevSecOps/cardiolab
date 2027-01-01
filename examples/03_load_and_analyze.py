@@ -124,8 +124,11 @@ def analyze() -> None:
     if len(features) >= 5:
         _sep("RMSSD TREND")
         trend = trend_rmssd(baseline)
-        print(f"\n  Direction : {trend['trend']}")
-        print(f"  Slope     : {trend['slope']:+.2f} ms / session")
+        if "trend" in trend:
+            print(f"\n  Direction : {trend['trend']}")
+            print(f"  Slope     : {trend['slope']:+.2f} ms / session")
+        else:
+            print("\n  Not enough sessions for a trend.")
     else:
         print("\n  [Trend] Not enough sessions (minimum 5).")
 

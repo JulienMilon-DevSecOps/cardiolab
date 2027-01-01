@@ -72,8 +72,8 @@ def load_features_from_files(raw_dir: str = RAW_DIR) -> list:
         data = parse_rr_file(filepath)
         rr = RRSeries(data["rr_intervals"])
         result = resting_hrv(rr)
-        # Session date = file name without extension (e.g. "2026-04-24 07-52-36")
-        features.append(dataclasses.replace(result, date=filepath.stem))
+        # Session date = start of the file name (e.g. "2026-04-24 07-52-36")
+        features.append(dataclasses.replace(result, date=filepath.stem[:10]))
 
     return features
 
