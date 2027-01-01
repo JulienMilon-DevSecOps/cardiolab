@@ -197,7 +197,9 @@ The other protocols follow the same pattern: one function, one result dataclass 
   → [`docs/analytics/anomaly.md`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/blob/main/cardiolab/docs/analytics/anomaly.md)
 * **Training load** — the load of each session (session RPE, heart rate or readiness
   based), then fatigue (ATL, 7 days), fitness (CTL, 42 days) and freshness in % of fitness,
-  with zones: `TrainingLoad.from_sessions()`.
+  with zones: `TrainingLoad.from_sessions()`. `explain_session_load()` details a load, or
+  what it still needs; `weekly_load()` gives the totals per week and per sport,
+  `session_effect()` what a session changes in fatigue, fitness and freshness.
   → [`docs/training_load/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/training_load)
 
 ---
@@ -271,7 +273,9 @@ with HRVRepository.from_env() as repo:     # connection settings from environmen
 ```
 
 Raw intervals are kept, so when a release improves a calculation, `reprocess_sessions()`
-recomputes the whole history (dry run first). A failed recording is removed with
+recomputes the whole history (dry run first); after a change of profile,
+`recompute_training_loads()` recomputes the training loads alone. A training file already imported is recognised
+by its start time. A failed recording is removed with
 `delete_measurement(user_id, "resting", date)`; all of a user's data with
 `delete_user_data(user_id)`.
 → [`docs/database/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/database)

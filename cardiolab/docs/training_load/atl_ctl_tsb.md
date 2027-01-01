@@ -165,8 +165,36 @@ A session missing the data of its method is **pending** (`None`): its load is
 never computed with another method. Pending sessions count as no load in
 ATL / CTL until the data arrives (e.g. the RPE is entered later).
 
-**Changing method** changes the scale: `reprocess_sessions()` recomputes every
-stored load with the profile's method. A session without the data of the new
+**What is missing, and how the load was obtained** (since v0.17.0), with the same
+parameters as `session_load`:
+
+```python
+from cardiolab import explain_session_load, missing_load_data
+
+missing_load_data("banister", 52, hr_max=185)        # ['hr_mean', 'hr_rest']
+
+e = explain_session_load("banister", 52, hr_mean=125, hr_max=185, hr_rest=56, sex="female")
+e.load                # 67.95 — same value as session_load
+e.hr_reserve_share    # 0.535 — 53 % of the heart rate reserve
+e.sex_coefficient     # 1.67
+e.to_dict()           # JSON-serialisable
+```
+
+| Method | Possible codes | Intermediate values |
+|---|---|---|
+| `hrv` | `duration_min`, `readiness` | `load_factor` = 1 − readiness / 100 |
+| `banister` | `duration_min`, `hr_mean`, `hr_max`, `hr_rest` | `hr_reserve_share` (0–1), `sex_coefficient`, `sex_assumed` (no sex given: male coefficient) |
+| `rpe` | `duration_min`, `rpe` | — |
+
+- `None`, `nan` and infinite values are missing data, and so is a duration of 0 or less.
+- An out-of-range value (readiness of 120, RPE of 11, unknown sex) is not missing: it raises
+  `ValueError`.
+- The explanation uses the values it is given. If the profile or the readiness of the day has
+  changed since, its load may differ from the stored one.
+
+**Changing method** changes the scale: `recompute_training_loads()` (v0.17.0, see
+[reprocessing](../database/reprocessing.md)) recomputes every stored load with the profile's
+method, and so does `reprocess_sessions()`. A session without the data of the new
 method becomes **pending**: its stored load is cleared, never kept from the former
 method (changed in v0.5.0 — it was kept, which mixed two scales). The heart rate (`hr_mean`) and the RPE
 of each session are stored (migration V006) so that the loads can always be
@@ -322,6 +350,69 @@ interpretation (fatigue clears faster than fitness is lost).
 The TRIMP time series must be **dense** (one value per day, even if zero) for
 the EMA to be correct. Gaps in the series must be filled with zeros before
 computing ATL and CTL.
+
+---
+
+By default the series stops at the **last session**. To know the state today, after a few
+days of rest, extend it with `until` (v0.17.0):
+
+```python
+tl = TrainingLoad.from_sessions(sessions, until="2026-12-31")
+tl.between(end="2026-12-31").summary()
+# {"atl": 25.5, "ctl": 32.5, "tsb": 7.0, "form_pct": 21.5, "load_ratio": 0.78,
+#  "tsb_zone": "fresh_detraining", "ctl_trend": "stable"}
+```
+
+`until` never shortens the series; `between(end=…)` leaves out the sessions dated after the day.
+
+**Trend of CTL** (`ctl_trend`): change over 7 days, `increasing` or `decreasing` beyond ±2 %
+(`CTL_TREND_PCT`), otherwise `stable`. This threshold is a cardiolab choice, not a published
+value. Before v0.17.0 it was ±1 point, which read differently for each load method: the same
+week could be « stable » with `hrv` and « increasing » with `rpe`.
+
+---
+
+## Totals and weekly load
+
+Added in v0.17.0.
+
+```python
+from cardiolab import load_totals, weekly_load
+
+load_totals(sessions, "2026-12-31")            # the 7 days ending on 31 December
+# LoadTotals(load=212.0, duration_min=245.0, sessions=5, pending=1)
+
+for week in weekly_load(sessions, "2026-12-01", "2026-12-31"):
+    print(week.week_start, week.total.load, week.by_sport)
+```
+
+- Weeks are whole, **Monday to Sunday**; a week without a session is present, at 0.
+- A **pending** session counts in the duration and the number of sessions, not in the load.
+- A session without a sport is under `other`.
+
+---
+
+## Effect of a session
+
+Added in v0.17.0. What a session changes on its day, without it and with it:
+
+```python
+from cardiolab import session_effect
+
+effect = session_effect(sessions, activity_id)   # whole history of the athlete
+effect.before.atl, effect.after.atl              # 16.5 → 25.5 (load 68)
+effect.before.form_pct, effect.after.form_pct    # 47 % → 21 %
+effect.to_dict()                                 # JSON-serialisable, no nan
+```
+
+- Both states are those of the **same day**. Comparing with the day before would mix the
+  session with the daily decay and with the other sessions of the day.
+- Without the session = its load set to 0. Two sessions on the same day each have their own
+  effect.
+- A **pending** session gives `None`: its effect is not known. An unknown one raises
+  `ValueError`.
+- During the first 42 days, or when CTL is 0, `form_pct` and `zone` are `None`.
+- Values are not rounded.
 
 ---
 

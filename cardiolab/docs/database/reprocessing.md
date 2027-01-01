@@ -44,6 +44,31 @@ Example: `examples/16_reprocess_history.py`.
 
 ---
 
+## Only the training loads — `recompute_training_loads()`
+
+Added in v0.17.0. After a change of load method, main protocol, heart rates or sex in the
+profile, every load must be recomputed — not the measurements. This function reads the
+stored readiness scores and analyses no recording:
+
+```python
+from cardiolab.database import HRVRepository, recompute_training_loads
+
+with HRVRepository.from_env() as repo:
+    repo.update_user_profile(user_id, load_method="rpe")
+    report = recompute_training_loads(repo, user_id)   # dry_run=True to count only
+report.to_dict()
+# {"method": "rpe", "changed": 40, "unchanged": 0, "pending": 12, "cleared": 12, "dry_run": False}
+```
+
+- **Writes by default**, unlike `reprocess_sessions()`, and never commits: in the caller's
+  transaction, the profile and the loads change together or not at all.
+- `pending`: sessions without the data of the method. `cleared`: those of them that lose a
+  stored load.
+- Without a profile, nothing is changed (`method` is `None`). An inconsistent profile
+  (`hr_max` ≤ `hr_rest` with `banister`) raises `ValueError` before any write.
+
+---
+
 ## What it does
 
 For each session of `hrv_raw_sessions`, in chronological order:

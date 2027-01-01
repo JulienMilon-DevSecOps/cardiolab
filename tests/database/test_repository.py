@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import os
+from datetime import UTC, date, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -3340,14 +3341,14 @@ class TestSessionPeakUnit:
     """V010: per-session held peak stored, HRmax observed from the database."""
 
     def test_save_passes_peak(self):
-        """hr_peak and hr_peak_optical are the last two values of the INSERT."""
+        """hr_peak and hr_peak_optical are written by the INSERT."""
         repo = HRVRepository("h", "db", "u", "p")
         cur = _mock_repo_conn(repo)
         repo.save_training_session(
             "u1", "2026-09-06", 45.0, "running", hr_peak=188.4, hr_peak_optical=False
         )
         _, row = cur.execute.call_args[0]
-        assert row[-2:] == (188.4, False)
+        assert row[-4:] == (188.4, False, None, None)
 
     def test_update_accepts_peak(self):
         """hr_peak can be filled in later (re-import of the file)."""
@@ -3475,3 +3476,248 @@ class TestSessionOwnerUnit:
         with pytest.raises(TypeError):
             repo.delete_training_session("aid")
         cur.execute.assert_not_called()
+
+
+_START = datetime(2026, 12, 30, 17, 5, 12, tzinfo=UTC)
+
+
+class TestSessionOriginUnit:
+    """V011: origin, start time and date of a training session (#88)."""
+
+    def test_save_passes_origin(self):
+        """Source and start_time are the last two values of the INSERT."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        repo.save_training_session(
+            "u1", "2026-12-30", 45.0, source="file", start_time=_START
+        )
+        _, row = cur.execute.call_args[0]
+        assert row[-2:] == ("file", _START)
+
+    @pytest.mark.parametrize(
+        ("fields", "message"),
+        [
+            ({"source": "watch"}, "source"),
+            ({"source": ""}, "source"),
+            ({"start_time": datetime(2026, 12, 30, 17, 5)}, "time zone"),
+            ({"start_time": "2026-12-30T17:05:00Z"}, "time zone"),
+        ],
+    )
+    def test_invalid_origin_refused(self, fields, message):
+        """Unknown source or start time without a zone: no query is sent."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        with pytest.raises(ValueError, match=message):
+            repo.save_training_session("u1", "2026-12-30", 45.0, **fields)
+        cur.execute.assert_not_called()
+
+    @pytest.mark.parametrize("value", ["2026-12-29", date(2026, 12, 29)])
+    def test_date_accepted(self, value):
+        """The date can be changed, as a string or a date."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        cur.rowcount = 1
+        assert repo.update_training_session("u1", "aid", date=value)
+        assert cur.execute.call_args[0][1] == (value, "u1", "aid")
+
+    @pytest.mark.parametrize("value", [None, "", "30/12/2026", "2026-02-30", _START])
+    def test_invalid_date_refused(self, value):
+        """An empty or invalid date is refused before any query."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        with pytest.raises(ValueError, match="date"):
+            repo.update_training_session("u1", "aid", date=value)
+        cur.execute.assert_not_called()
+
+    @pytest.mark.parametrize("field", ["source", "start_time", "created_at"])
+    def test_origin_cannot_be_changed(self, field):
+        """Origin, start time and creation date are fixed."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        with pytest.raises(ValueError, match="Unknown field"):
+            repo.update_training_session("u1", "aid", **{field: None})
+        cur.execute.assert_not_called()
+
+    def test_load_one_needs_a_user(self):
+        """Without a user, no query is sent."""
+        repo = HRVRepository("h", "db", "u", "p")
+        cur = _mock_repo_conn(repo)
+        with pytest.raises(ValueError, match="user_id"):
+            repo.load_training_session(" ", "aid")
+        cur.execute.assert_not_called()
+
+
+@_integration_skipif
+@pytest.mark.integration
+class TestSessionOriginIntegration:
+    """V011 on a real database, in a temporary schema created by the migrations."""
+
+    _USER = "test-v011-user"
+    _OTHER = "test-v011-other"
+
+    @pytest.fixture
+    def conn(self):
+        """Open a connection whose tables all live in its temporary schema."""
+        import psycopg2
+
+        conn = psycopg2.connect(
+            host=os.environ["DB_HOST_TEST"],
+            dbname=os.environ["DB_NAME_TEST"],
+            user=os.environ["DB_USER_TEST"],
+            password=os.environ["DB_PASSWORD_TEST"],
+            port=int(os.environ.get("DB_PORT_TEST", "5432")),
+        )
+        with conn.cursor() as cur:
+            cur.execute("CREATE TEMP TABLE _cardiolab_schema_init (x int);")
+            cur.execute("SET search_path TO pg_temp;")
+        conn.commit()
+        yield conn
+        conn.rollback()
+        conn.close()
+
+    @pytest.fixture(params=["migrations", "create_table"])
+    def repo(self, conn, request):
+        """Repository on the migrated table, then on a custom one."""
+        from cardiolab.database.migrator import run_migrations
+
+        run_migrations(conn)
+        if request.param == "migrations":
+            repo = HRVRepository("h", "db", "u", "p")
+            repo._conn = conn
+        else:
+            repo = HRVRepository(
+                "h", "db", "u", "p", training_sessions_table_name="custom_sessions"
+            )
+            repo._conn = conn
+            repo.create_training_sessions_table()
+        return repo
+
+    def test_round_trip(self, repo):
+        """The three read methods return the same new fields, times in UTC."""
+        paris = _START.astimezone(timezone(timedelta(hours=1)))
+        aid = repo.save_training_session(
+            self._USER, "2026-12-30", 45.0, "running", source="file", start_time=paris
+        )
+        one = repo.load_training_session(self._USER, aid)
+        assert one["source"] == "file"
+        assert one["start_time"] == _START
+        assert one["start_time"].utcoffset() == timedelta(0)
+        assert abs(datetime.now(UTC) - one["created_at"]) < timedelta(minutes=5)
+        assert repo.load_training_sessions(self._USER) == [one]
+        assert repo.find_training_sessions(self._USER, "2026-12-30") == [one]
+
+    def test_load_one_is_private(self, repo):
+        """Another user's session, or an unknown one, is None."""
+        aid = repo.save_training_session(self._USER, "2026-12-30", 45.0)
+        assert repo.load_training_session(self._OTHER, aid) is None
+        assert repo.load_training_session(self._USER, "unknown") is None
+
+    def test_same_start_time(self, repo):
+        """Refused twice for a user, accepted for another; transaction usable."""
+        from cardiolab.database import DuplicateSessionError
+
+        repo.save_training_session(self._USER, "2026-12-30", 45.0, start_time=_START)
+        with pytest.raises(DuplicateSessionError):
+            repo.save_training_session(
+                self._USER, "2026-12-31", 50.0, start_time=_START
+            )
+        repo.save_training_session(self._OTHER, "2026-12-30", 45.0, start_time=_START)
+        assert len(repo.load_training_sessions(self._USER)) == 1
+        assert len(repo.load_training_sessions(self._OTHER)) == 1
+
+    def test_without_start_time(self, repo):
+        """Several sessions without a start time on the same day are accepted."""
+        for _ in range(3):
+            repo.save_training_session(self._USER, "2026-12-30", 45.0, source="manual")
+        assert len(repo.load_training_sessions(self._USER)) == 3
+
+    def test_change_date(self, repo):
+        """Same activity, other fields unchanged, file still recognised."""
+        from cardiolab.database import DuplicateSessionError
+
+        aid = repo.save_training_session(
+            self._USER,
+            "2026-12-30",
+            45.0,
+            "running",
+            trimp=60.0,
+            source="file",
+            start_time=_START,
+        )
+        before = repo.load_training_session(self._USER, aid)
+        assert not repo.update_training_session(self._OTHER, aid, date="2026-12-29")
+        assert repo.load_training_session(self._USER, aid) == before
+        assert repo.update_training_session(self._USER, aid, date="2026-12-29")
+        assert repo.load_training_session(self._USER, aid) == before | {
+            "date": "2026-12-29"
+        }
+        with pytest.raises(DuplicateSessionError):
+            repo.save_training_session(
+                self._USER, "2026-12-30", 45.0, source="file", start_time=_START
+            )
+
+    def test_upgrade_from_0_16(self, conn):
+        """A 0.16.0 database keeps its sessions; running V011 again changes nothing."""
+        from cardiolab.database.migrator import MIGRATIONS_DIR, run_migrations
+
+        files = sorted(MIGRATIONS_DIR.glob("V*.sql"))
+        v011 = next(f for f in files if f.stem.startswith("V011"))
+        old_columns = (
+            "activity_id, user_id, date, duration_min, sport_type, trimp, notes, "
+            "rpe, hr_mean, hr_peak, hr_peak_optical"
+        )
+        select = (
+            f"SELECT {old_columns} FROM hrv_training_sessions ORDER BY activity_id;"  # noqa: S608
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE schema_migrations "
+                "(version TEXT PRIMARY KEY, applied_at TIMESTAMP DEFAULT NOW());"
+            )
+            for f in files:
+                if f.stem < "V011":
+                    cur.execute(f.read_text(encoding="utf-8"))
+                    cur.execute(
+                        "INSERT INTO schema_migrations (version) VALUES (%s);",
+                        (f.stem,),
+                    )
+            cur.execute(
+                f"INSERT INTO hrv_training_sessions ({old_columns}) VALUES "  # noqa: S608
+                "('a', %s, '2026-12-01', 45, 'running', 60.5, 'n', 4, 142, 171, false),"
+                "('b', %s, '2026-12-01', 30, NULL, NULL, NULL, NULL, NULL, NULL, NULL);",
+                (self._USER, self._USER),
+            )
+            cur.execute(select)
+            before = cur.fetchall()
+        conn.commit()
+
+        assert run_migrations(conn) == [v011.stem]
+        assert run_migrations(conn) == []
+        with conn.cursor() as cur:
+            cur.execute(v011.read_text(encoding="utf-8"))
+            cur.execute(select)
+            assert cur.fetchall() == before
+        conn.commit()
+
+        repo = HRVRepository("h", "db", "u", "p")
+        repo._conn = conn
+        for session in repo.load_training_sessions(self._USER):
+            assert session["source"] is None
+            assert session["start_time"] is None
+            assert session["created_at"] is None
+
+    def test_erasure(self, conn):
+        """delete_user_data removes every session of the user only."""
+        from cardiolab.database.migrator import run_migrations
+
+        run_migrations(conn)
+        repo = HRVRepository("h", "db", "u", "p")
+        repo._conn = conn
+        repo.save_training_session(
+            self._USER, "2026-12-30", 45.0, source="file", start_time=_START
+        )
+        repo.save_training_session(self._USER, "2026-12-30", 30.0)
+        repo.save_training_session(self._OTHER, "2026-12-30", 45.0, start_time=_START)
+        assert repo.delete_user_data(self._USER)["hrv_training_sessions"] == 2
+        assert repo.load_training_sessions(self._USER) == []
+        assert len(repo.load_training_sessions(self._OTHER)) == 1

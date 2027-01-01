@@ -17,15 +17,18 @@ A session captures the minimum information needed to compute training load:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `user_id` | `TEXT` | yes | UUID identifying the athlete |
-| `date` | `DATE` | yes | Date of the session (one per day maximum) |
+| `date` | `DATE` | yes | Date of the session |
 | `duration_min` | `FLOAT` | recommended | Session duration in **minutes** |
 | `sport_type` | `TEXT` | optional | Code of the sports reference list (`"running"`, `"cycling"`, `"strength"`…) — validated on save, see [sports.md](sports.md) |
 | `trimp` | `FLOAT` | nullable | Training Impulse — computed separately, stored here |
 | `notes` | `TEXT` | optional | Free text (perceived exertion, conditions, …) |
+| `source` | `TEXT` | optional | `"manual"` (entered by hand) or `"file"` (imported) — v0.17.0 |
+| `start_time` | `TIMESTAMPTZ` | optional | Start of the session, with its time zone — v0.17.0 |
+| `created_at` | `TIMESTAMPTZ` | automatic | When the session was added; `NULL` before v0.17.0 |
 
-The pair `(user_id, date)` is unique — one session per user per day.
-An upsert strategy is used: saving a session for an existing `(user_id, date)`
-overwrites the previous values.
+Several sessions on the same day are separate rows, each with its `activity_id`.
+A user cannot have two sessions with the same `start_time`; sessions without one are
+never compared.
 
 > **Why `trimp` is nullable at save time**  
 > TRIMP requires the readiness score of the same day, which comes from the HRV
@@ -48,11 +51,16 @@ CREATE TABLE hrv_training_sessions (
     sport_type   TEXT,               -- reference code (see sports.md)
     trimp        FLOAT,
     notes        TEXT,
-    rpe          SMALLINT CHECK (rpe IS NULL OR rpe BETWEEN 0 AND 10)  -- v0.5.0
+    rpe          SMALLINT CHECK (rpe IS NULL OR rpe BETWEEN 0 AND 10),  -- v0.5.0
+    hr_mean      FLOAT,              -- v0.5.0
+    hr_peak      FLOAT,              -- v0.10.0
+    hr_peak_optical BOOLEAN,         -- v0.10.0
+    source       TEXT CHECK (source IS NULL OR source IN ('manual', 'file')),  -- v0.17.0
+    start_time   TIMESTAMPTZ,                -- v0.17.0
+    created_at   TIMESTAMPTZ DEFAULT NOW(),  -- v0.17.0
+    UNIQUE (user_id, start_time)
 );
 ```
-
-Several activities on the same day are separate rows.
 
 The table name defaults to `hrv_training_sessions` and is configurable via the
 `training_sessions_table_name` parameter of `HRVRepository`.
@@ -93,7 +101,27 @@ Each call inserts a **new activity** and returns its `activity_id`: two calls
 create two rows. An `rpe` outside 0–10 raises `ValueError` before anything is
 written.
 
-### Load all sessions
+### Import a file only once
+
+```python
+from cardiolab.database import DuplicateSessionError
+from cardiolab.sensors_tools import extract_training_session_garmin
+
+s = extract_training_session_garmin("run.fit")
+try:
+    repo.save_training_session(
+        user_id, "2026-12-30", s["duration_min"], s["sport"], hr_mean=s["hr_mean"],
+        source="file", start_time=s["start_time"],
+    )
+except DuplicateSessionError:
+    print("Already imported")   # nothing written, the transaction stays usable
+```
+
+`start_time` must have a time zone (`ValueError` otherwise). Sessions imported before
+v0.17.0 have no start time: importing their file again creates a second session. The same
+workout recorded by two watches is not recognised either.
+
+### Load sessions
 
 ```python
 with HRVRepository.from_env() as repo:
@@ -103,7 +131,11 @@ with HRVRepository.from_env() as repo:
 ```
 
 Returns a `list[dict]` sorted ascending by date. Each dict contains:
-`activity_id`, `date`, `duration_min`, `sport_type`, `trimp`, `notes`, `rpe`.
+`activity_id`, `date`, `duration_min`, `sport_type`, `trimp`, `notes`, `rpe`, `hr_mean`,
+`hr_peak`, `hr_peak_optical`, `source`, `start_time` and `created_at` (both in UTC).
+
+`load_training_session(user_id, activity_id)` returns a single session, or `None` if this
+user has no such session.
 
 Missing `trimp` values are returned as `None` and must be handled before
 computing ATL/CTL/TSB (fill with `0` for rest-day equivalence, or recompute
@@ -114,8 +146,13 @@ once the readiness becomes available).
 ```python
 with HRVRepository.from_env() as repo:
     repo.update_training_session(user_id, activity_id, rpe=5)   # True if updated
+    repo.update_training_session(user_id, activity_id, date="2026-12-29")
     repo.delete_training_session(user_id, activity_id)          # True if deleted
 ```
+
+After a change of date, the load is not recomputed: with the `hrv` method it depends on the
+readiness of the day, so compute it again and update `trimp`. `source`, `start_time` and
+`created_at` cannot be changed: a file stays recognised after its date is corrected.
 
 Both act only on the activities of `user_id`. For an activity that does not exist **or
 belongs to another user**, nothing changes and they return `False`. `user_id` is required
@@ -144,12 +181,12 @@ Morning
           → readiness_score computed and stored in protocol table
 
 After workout
-  └── save_training_session(date=today, duration_min=..., sport_type=..., trimp=None)
+  └── activity_id = save_training_session(date=today, duration_min=..., trimp=None)
 
 Evening / next morning
   └── load_readiness_for_date(date=yesterday, protocol="resting")
   └── trimp = trimp_hrv_based(duration_min, readiness_score)
-  └── save_training_session(date=yesterday, trimp=trimp)   # upsert updates the value
+  └── update_training_session(user_id, activity_id, trimp=trimp)
 ```
 
 `load_readiness_for_date()` scores the session with the same function as the
@@ -157,6 +194,6 @@ readiness displayed in reports — `readiness_score_multi()` for resting,
 `orthostatic_readiness_score()` (supine phase) for orthostatic — so the TRIMP
 is consistent with the score the athlete sees. Before 0.3.2 it used the legacy
 `readiness_score_oura()`: TRIMP values saved with the `hrv` method before 0.3.2
-differ and can be recomputed with the same upsert.
+differ and can be recomputed with `reprocess_sessions()`.
 
 See [atl_ctl_tsb.md](atl_ctl_tsb.md) for the full TRIMP computation.

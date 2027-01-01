@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
+### Added — date, origin and start time of training sessions (#88)
+
+* **Migration V011, required before using this version**: `source` (`manual` / `file`),
+  `start_time` and `created_at` in `hrv_training_sessions`. Existing sessions are kept, with
+  `NULL` in the new columns.
+* `save_training_session(…, source=, start_time=)`. A user cannot have two sessions with the
+  same `start_time`: the second raises `DuplicateSessionError`, nothing is written and the
+  transaction stays usable.
+* `update_training_session(user_id, activity_id, date=…)`: the date can be corrected. The load
+  is not recomputed.
+* `load_training_session(user_id, activity_id)`: one session, or `None`.
+* `load_training_sessions` and `find_training_sessions` return the three new fields, times in
+  UTC.
+* `extract_training_session_garmin()` returns `start_time` (UTC, with its time zone).
+
+### Added — missing data and explanation of a session load (#89)
+
+* `missing_load_data(method, …)`: codes of the data a pending session still needs.
+* `explain_session_load(method, …)` → `LoadExplanation`: load, data used, data missing and
+  intermediate values (load factor, share of the heart rate reserve, sex coefficient), with
+  `to_dict()`. Same load as `session_load`, now exported by `cardiolab`.
+
+### Added — effect of a session (#92)
+
+* `session_effect(sessions, activity_id)` → `SessionEffect`: ATL, CTL, TSB, relative form and
+  zone of the day of the session, without it and with it. `None` for a pending session.
+
+### Added — training state on a given day, totals and weekly load (#91)
+
+* `TrainingLoad.from_sessions(…, until=day)`: extends the series with rest days, so that the
+  fatigue goes down after the last session. Without it, the series is unchanged.
+* `load_totals(sessions, day, days=7)` and `weekly_load(sessions, start, end)`: load, duration,
+  number of sessions and of pending ones, per week (Monday to Sunday) and per sport.
+* `TrainingLoad.summary()`: same as `summary_training_load()`, without pandas.
+
+### Changed — trend of CTL (#91)
+
+* `ctl_trend` is now relative: ±2 % of CTL over 7 days (`CTL_TREND_PCT`) instead of ±1 point,
+  which depended on the scale of the load method. The displayed word may change; no stored
+  value does.
+
+### Added — recompute the training loads of a user (#90)
+
+* `recompute_training_loads(repo, user_id, dry_run=False)` → `TrainingLoadReport`: applies the
+  stored profile (load method, main protocol, heart rates, sex) to every session, from the
+  stored readiness scores. Nothing is analysed again and nothing is committed.
+* `HRVRepository.update_training_loads(user_id, loads)` and
+  `load_readiness_scores(user_id, protocol)`: one query each.
+
+### Fixed — loads cleared by a reprocessing (#90)
+
+* `reprocess_sessions` cleared the `hrv` loads of a user **without any raw recording** of the
+  main protocol (Apple Health import only): the stored scores are now used.
+
+### Fixed — training load of a `nan` value (#89)
+
+* **A `nan` heart rate gave the maximal Banister load.** `session_load` now treats `nan` and
+  infinite values as missing data: the load is pending. Other loads are identical to 0.16.0.
+* `trimp_banister` called directly raises `ValueError` for a `nan` heart rate, and the three
+  load functions for a `nan` duration.
+* `trimp_banister` and `session_load` raise `ValueError` for an unknown `sex`: any value other
+  than `"male"` silently used the female coefficient.
+
 ## [0.16.0] - 2026-12-31
 
 ### Security — `user_id` required to change or delete a session (#83)

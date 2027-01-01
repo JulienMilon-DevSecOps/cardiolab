@@ -55,7 +55,7 @@ References:
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date as _date
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
@@ -68,9 +68,40 @@ from cardiolab.analytics.scoring import (
     orthostatic_readiness_score,
     readiness_score_multi,
 )
+from cardiolab.sports import normalize_sport
 
 if TYPE_CHECKING:
     from cardiolab.database.repository import HRVRepository
+
+
+def _is_missing(value: float | None) -> bool:
+    """Whether a value is absent: ``None``, ``nan`` or infinite."""
+    return value is None or not math.isfinite(value)
+
+
+def _as_date(day: str | _date) -> _date:
+    """Day given as an ISO string (only ``[:10]`` is used) or a ``date``."""
+    return _date.fromisoformat(str(day)[:10])
+
+
+def _check_duration(duration_min: float) -> None:
+    """Raise ValueError unless the duration is a finite number above 0."""
+    if not (math.isfinite(duration_min) and duration_min > 0.0):
+        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+
+
+def _hrv_load_factor(readiness_score: float) -> float:
+    """Weight of a minute in the HRV-based load, from the readiness score."""
+    return 1.0 - readiness_score / 100.0
+
+
+SEX_COEFFICIENTS: dict[str, float] = {"male": 1.92, "female": 1.67}
+"""Exponent ``b`` of the Banister load, per sex (Banister 1991)."""
+
+
+def _hr_reserve_share(hr_mean: float, hr_max: float, hr_rest: float) -> float:
+    """Share of the heart rate reserve used by the session, kept in [0, 1]."""
+    return max(0.0, min(1.0, (hr_mean - hr_rest) / (hr_max - hr_rest)))
 
 
 def trimp_hrv_based(duration_min: float, readiness_score: float) -> float:
@@ -100,11 +131,10 @@ def trimp_hrv_based(duration_min: float, readiness_score: float) -> float:
     the session (see ``docs/training_load/atl_ctl_tsb.md``).
 
     """
-    if duration_min <= 0.0:
-        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+    _check_duration(duration_min)
     if not (0.0 <= readiness_score <= 100.0):
         raise ValueError(f"readiness_score must be in [0, 100], got {readiness_score}")
-    return duration_min * (1.0 - readiness_score / 100.0)
+    return duration_min * _hrv_load_factor(readiness_score)
 
 
 def trimp_banister(
@@ -138,7 +168,10 @@ def trimp_banister(
         TRIMP as a non-negative float (dimensionless).
 
     Raises:
-        ValueError: If ``duration_min`` ≤ 0 or ``hr_max`` ≤ ``hr_rest``.
+        ValueError: If ``duration_min`` ≤ 0, ``hr_max`` ≤ ``hr_rest``, a heart
+            rate is not a finite number, or ``sex`` is unknown. Changed in
+            0.17.0: a ``nan`` heart rate gave the maximal load, and an
+            unknown ``sex`` the female coefficient.
 
     References:
         Banister EW. (1991). Modeling elite athletic performance. In:
@@ -146,14 +179,20 @@ def trimp_banister(
         Kinetics, pp. 403–424.
 
     """
-    if duration_min <= 0.0:
-        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+    _check_duration(duration_min)
+    if not all(math.isfinite(hr) for hr in (hr_mean, hr_max, hr_rest)):
+        raise ValueError(
+            "hr_mean, hr_max and hr_rest must be finite numbers, got "
+            f"{hr_mean}, {hr_max}, {hr_rest}"
+        )
+    if sex not in SEX_COEFFICIENTS:
+        raise ValueError(
+            f"Unknown sex: {sex!r}. Choose from {', '.join(SEX_COEFFICIENTS)}."
+        )
     if hr_max <= hr_rest:
         raise ValueError(f"hr_max ({hr_max}) must be greater than hr_rest ({hr_rest})")
-    b = 1.92 if sex == "male" else 1.67
-    hrr = (hr_mean - hr_rest) / (hr_max - hr_rest)
-    hrr = max(0.0, min(1.0, hrr))
-    return duration_min * hrr * math.exp(b * hrr)
+    hrr = _hr_reserve_share(hr_mean, hr_max, hr_rest)
+    return duration_min * hrr * math.exp(SEX_COEFFICIENTS[sex] * hrr)
 
 
 RPE_SCALE: dict[int, str] = {
@@ -232,8 +271,7 @@ def trimp_session_rpe(duration_min: float, rpe: int) -> float:
         Research*, 15(1), 109–115.
 
     """
-    if duration_min <= 0.0:
-        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+    _check_duration(duration_min)
     value = validate_rpe(rpe)
     if value is None:
         raise ValueError("rpe is required for the session-RPE load")
@@ -257,7 +295,15 @@ LOAD_METHOD_REQUIREMENTS: dict[str, dict[str, str]] = {
         "other": "—",
     },
 }
-"""Minimum data of each load method — without them the load stays pending (``None``)."""
+"""Minimum data of each load method — without them the load stays pending (``None``).
+
+Sentences for a reader; :func:`missing_load_data` gives codes for a program."""
+
+_LOAD_INPUTS: dict[str, tuple[str, ...]] = {
+    "hrv": ("duration_min", "readiness"),
+    "banister": ("duration_min", "hr_mean", "hr_max", "hr_rest"),
+    "rpe": ("duration_min", "rpe"),
+}
 
 
 def validate_load_method(method: str) -> str:
@@ -279,6 +325,64 @@ def validate_load_method(method: str) -> str:
             f"Unknown load method {method!r}. Choose from {', '.join(LOAD_METHODS)}."
         )
     return method
+
+
+def missing_load_data(
+    method: str,
+    duration_min: float | None,
+    *,
+    readiness: float | None = None,
+    hr_mean: float | None = None,
+    hr_max: float | None = None,
+    hr_rest: float | None = None,
+    sex: str | None = "male",
+    rpe: int | None = None,
+) -> list[str]:
+    """List the data a session still needs before its load can be computed.
+
+    Takes the parameters of :func:`session_load`; the data the method does not
+    use is ignored. ``None``, ``nan`` and infinite values are missing, and so
+    is a duration of 0 or less. A missing ``sex`` never prevents the
+    computation (male coefficient).
+
+    The values are not checked: a readiness of 120 is not missing, it is
+    refused by :func:`session_load`.
+
+    Added in 0.17.0.
+
+    Args:
+        method: Load method (:data:`LOAD_METHODS`).
+        duration_min: Session duration in minutes.
+        readiness: Score de forme of the day (``"hrv"``).
+        hr_mean: Mean HR of the session (``"banister"``).
+        hr_max: Maximal HR of the athlete (``"banister"``).
+        hr_rest: Resting HR of the athlete (``"banister"``).
+        sex: Not required by any method.
+        rpe: Perceived effort 0–10 (``"rpe"``).
+
+    Returns:
+        Codes among ``"duration_min"``, ``"readiness"``, ``"hr_mean"``,
+        ``"hr_max"``, ``"hr_rest"`` and ``"rpe"``, in this order. Empty when
+        the load can be computed.
+
+    Raises:
+        ValueError: If ``method`` is unknown.
+
+    """
+    validate_load_method(method)
+    values = {
+        "duration_min": duration_min,
+        "readiness": readiness,
+        "hr_mean": hr_mean,
+        "hr_max": hr_max,
+        "hr_rest": hr_rest,
+        "rpe": rpe,
+    }
+    return [
+        name
+        for name in _LOAD_INPUTS[method]
+        if _is_missing(values[name]) or (name == "duration_min" and values[name] <= 0)
+    ]
 
 
 def session_load(
@@ -303,7 +407,11 @@ def session_load(
     * ``"rpe"`` — :func:`trimp_session_rpe` (needs ``rpe``).
 
     A session without the data its method needs is **pending** (``None``):
-    its load is never computed with another method.
+    its load is never computed with another method. :func:`missing_load_data`
+    tells what it lacks, :func:`explain_session_load` how the load was obtained.
+
+    Changed in 0.17.0: a ``nan`` value is missing data. It gave the maximal
+    load with ``"banister"``, and an error with the other methods.
 
     Args:
         method: Load method (:data:`LOAD_METHODS`).
@@ -312,7 +420,8 @@ def session_load(
         hr_mean: Mean HR of the session (``"banister"``).
         hr_max: Maximal HR of the athlete (``"banister"``).
         hr_rest: Resting HR of the athlete (``"banister"``).
-        sex: ``"male"`` / ``"female"`` (``"banister"`` coefficient).
+        sex: ``"male"`` / ``"female"`` (``"banister"`` coefficient); ``None``
+            uses the male one.
         rpe: Perceived effort 0–10 (``"rpe"``).
 
     Returns:
@@ -322,16 +431,140 @@ def session_load(
         ValueError: If ``method`` is unknown or a value is out of range.
 
     """
-    validate_load_method(method)
-    if not duration_min or duration_min <= 0:
+    if missing_load_data(
+        method,
+        duration_min,
+        readiness=readiness,
+        hr_mean=hr_mean,
+        hr_max=hr_max,
+        hr_rest=hr_rest,
+        rpe=rpe,
+    ):
         return None
     if method == "hrv":
-        return None if readiness is None else trimp_hrv_based(duration_min, readiness)
+        return trimp_hrv_based(duration_min, readiness)
     if method == "banister":
-        if None in (hr_mean, hr_max, hr_rest):
-            return None
         return trimp_banister(duration_min, hr_mean, hr_max, hr_rest, sex=sex or "male")
-    return None if rpe is None else trimp_session_rpe(duration_min, rpe)
+    return trimp_session_rpe(duration_min, rpe)
+
+
+@dataclass(frozen=True)
+class LoadExplanation:
+    """How the load of a session was obtained, or what it still needs.
+
+    The intermediate values are ``None`` when the method does not use them and
+    while the load is pending.
+
+    Attributes:
+        method: Load method (:data:`LOAD_METHODS`).
+        load: Same value as :func:`session_load`; ``None`` = pending.
+        inputs: Data used by the method, by code (without the missing ones).
+        missing: Codes of the missing data (:func:`missing_load_data`).
+        load_factor: ``"hrv"`` — ``1 − readiness / 100``, the weight of a
+            minute.
+        hr_reserve_share: ``"banister"`` — share of the heart rate reserve,
+            in [0, 1].
+        sex_coefficient: ``"banister"`` — exponent
+            (:data:`SEX_COEFFICIENTS`).
+        sex_assumed: ``"banister"`` — ``True`` when the sex is not given and
+            the male coefficient was used.
+
+    Added in 0.17.0.
+
+    """
+
+    method: str
+    load: float | None
+    inputs: dict[str, float]
+    missing: tuple[str, ...] = ()
+    load_factor: float | None = None
+    hr_reserve_share: float | None = None
+    sex_coefficient: float | None = None
+    sex_assumed: bool | None = None
+
+    def to_dict(self) -> dict:
+        """Return every field, JSON-serialisable."""
+        return {**asdict(self), "missing": list(self.missing)}
+
+
+def explain_session_load(
+    method: str,
+    duration_min: float | None,
+    *,
+    readiness: float | None = None,
+    hr_mean: float | None = None,
+    hr_max: float | None = None,
+    hr_rest: float | None = None,
+    sex: str | None = "male",
+    rpe: int | None = None,
+) -> LoadExplanation:
+    """Explain the load of one session: data used, data missing, intermediate values.
+
+    The load is the one of :func:`session_load` with the same values. It may
+    differ from a stored load if the profile or the readiness of the day has
+    changed since.
+
+    Added in 0.17.0.
+
+    Args:
+        method: Load method (:data:`LOAD_METHODS`).
+        duration_min: Session duration in minutes.
+        readiness: Score de forme of the day (``"hrv"``).
+        hr_mean: Mean HR of the session (``"banister"``).
+        hr_max: Maximal HR of the athlete (``"banister"``).
+        hr_rest: Resting HR of the athlete (``"banister"``).
+        sex: ``"male"`` / ``"female"`` (``"banister"`` coefficient); ``None``
+            uses the male one, reported by ``sex_assumed``.
+        rpe: Perceived effort 0–10 (``"rpe"``).
+
+    Returns:
+        The explanation, pending (``load=None``) when data is missing.
+
+    Raises:
+        ValueError: If ``method`` is unknown or a value is out of range, as in
+            :func:`session_load`.
+
+    Examples:
+        >>> e = explain_session_load(
+        ...     "banister", 52, hr_mean=125, hr_max=185, hr_rest=56, sex="female"
+        ... )
+        >>> round(e.load), round(e.hr_reserve_share, 2)
+        (68, 0.53)
+        >>> explain_session_load("hrv", 60).missing
+        ('readiness',)
+
+    """
+    values = {
+        "readiness": readiness,
+        "hr_mean": hr_mean,
+        "hr_max": hr_max,
+        "hr_rest": hr_rest,
+        "rpe": rpe,
+    }
+    load = session_load(method, duration_min, sex=sex, **values)
+    missing = missing_load_data(method, duration_min, **values)
+    values["duration_min"] = duration_min
+    inputs = {
+        name: float(values[name])
+        for name in _LOAD_INPUTS[method]
+        if name not in missing
+    }
+    details: dict = {}
+    if load is not None and method == "hrv":
+        details["load_factor"] = float(_hrv_load_factor(readiness))
+    elif load is not None and method == "banister":
+        details = {
+            "hr_reserve_share": float(_hr_reserve_share(hr_mean, hr_max, hr_rest)),
+            "sex_coefficient": SEX_COEFFICIENTS[sex or "male"],
+            "sex_assumed": not sex,
+        }
+    return LoadExplanation(
+        method=method,
+        load=None if load is None else float(load),
+        inputs=inputs,
+        missing=tuple(missing),
+        **details,
+    )
 
 
 def load_readiness_for_date(
@@ -557,6 +790,28 @@ def form_zone(form_pct: float) -> str | None:
     return "overload"
 
 
+CTL_TREND_PCT = 2.0
+"""Change of CTL over 7 days, in %, above which it rises or falls.
+
+A cardiolab choice, not a published value. Relative, because the scales of the
+load methods differ by up to ×10."""
+
+
+def _ctl_trend(
+    ctl: np.ndarray, window: int = 7, threshold_pct: float = CTL_TREND_PCT
+) -> str:
+    """``"increasing"``, ``"stable"`` or ``"decreasing"`` CTL over ``window`` days."""
+    if len(ctl) < window + 1:
+        return "stable"
+    before, now = float(ctl[-(window + 1)]), float(ctl[-1])
+    limit = abs(before) * threshold_pct / 100.0
+    if now - before > limit:
+        return "increasing"
+    if now - before < -limit:
+        return "decreasing"
+    return "stable"
+
+
 # ======================
 # TrainingLoad CLASS
 # ======================
@@ -633,6 +888,45 @@ class TrainingLoad:
             form=self.form[keep],
         )
 
+    def summary(self) -> dict:
+        """Summarise the last day of the series, JSON-serialisable.
+
+        For the state on a given day, build the series with
+        ``from_sessions(sessions, until=day)`` and crop it with
+        ``between(end=day)``.
+
+        Added in 0.17.0.
+
+        Returns:
+            A dict with keys:
+
+            * ``atl`` / ``ctl`` / ``tsb`` — rounded to 2 decimals;
+            * ``form_pct`` — TSB in % of CTL, 1 decimal (``None`` during the
+              first 42 days);
+            * ``load_ratio`` — ATL / CTL, 2 decimals (``None`` likewise);
+            * ``tsb_zone`` — zone of ``form_pct`` (``None`` likewise);
+            * ``ctl_trend`` — ``"increasing"``, ``"stable"`` or
+              ``"decreasing"``: change of CTL over 7 days, beyond
+              :data:`CTL_TREND_PCT`.
+
+        Raises:
+            ValueError: If the series is empty.
+
+        """
+        if not self.dates:
+            raise ValueError("TrainingLoad must contain at least one day of data.")
+        form = float(self.form[-1])
+        known = math.isfinite(form)
+        return {
+            "atl": round(float(self.atl[-1]), 2),
+            "ctl": round(float(self.ctl[-1]), 2),
+            "tsb": round(float(self.tsb[-1]), 2),
+            "form_pct": round(form, 1) if known else None,
+            "load_ratio": round(1.0 - form / 100.0, 2) if known else None,
+            "tsb_zone": form_zone(form),
+            "ctl_trend": _ctl_trend(self.ctl),
+        }
+
     # ======================
     # FACTORY
     # ======================
@@ -644,6 +938,7 @@ class TrainingLoad:
         tau_atl: int = 7,
         tau_ctl: int = 42,
         min_history: int = MIN_HISTORY_DAYS,
+        until: str | _date | None = None,
     ) -> TrainingLoad:
         """Build a TrainingLoad from a list of session dicts.
 
@@ -658,7 +953,8 @@ class TrainingLoad:
            same day (multiple activities = multiple rows with the same date).
            Activities with ``trimp=None`` contribute ``0`` to the sum.
         2. Find the earliest and latest dates across all activities.
-        3. Build a dense daily date range between them (inclusive).
+        3. Build a dense daily date range between them (inclusive), extended
+           to ``until`` if it is later.
         4. Fill rest days (no activity logged) with ``0``.
         5. Compute ATL and CTL via :func:`compute_atl` / :func:`compute_ctl`.
         6. Compute TSB via :func:`compute_tsb`, and the relative form
@@ -672,12 +968,20 @@ class TrainingLoad:
             tau_atl: ATL time constant in days (default 7).
             tau_ctl: CTL time constant in days (default 42).
             min_history: Days before the relative form is given (default 42).
+            until: Extend the series to this day with rest days, e.g. today:
+                the fatigue goes down after the last session. An earlier day
+                does not shorten the series (use :meth:`between`). ``None`` →
+                stop at the last session. Added in 0.17.0.
 
         Returns:
             A populated :class:`TrainingLoad` instance.
             Returns an empty instance when *sessions* is empty.
 
+        Raises:
+            ValueError: If ``until`` is not a valid date.
+
         """
+        end = _as_date(until) if until is not None else None
         if not sessions:
             return cls()
 
@@ -690,11 +994,13 @@ class TrainingLoad:
         for s in sessions:
             d = str(s["date"])[:10]
             all_dates_seen.add(d)
-            t = float(s["trimp"]) if s["trimp"] is not None else 0.0
+            t = 0.0 if _is_missing(s["trimp"]) else float(s["trimp"])
             trimp_by_date[d] = trimp_by_date.get(d, 0.0) + t
 
         first = _date.fromisoformat(min(all_dates_seen))
         last = _date.fromisoformat(max(all_dates_seen))
+        if end is not None:
+            last = max(last, end)
         n = (last - first).days + 1
 
         dates: list[str] = []
@@ -754,3 +1060,250 @@ class TrainingLoad:
                 "form_pct": self.form,
             }
         )
+
+
+# ======================
+# TOTALS
+# ======================
+
+
+@dataclass(frozen=True)
+class LoadTotals:
+    """Totals of a group of sessions.
+
+    Attributes:
+        load: Sum of the loads (pending sessions count as 0).
+        duration_min: Total duration in minutes, pending sessions included.
+        sessions: Number of sessions, pending ones included.
+        pending: Number of sessions without a load.
+
+    Added in 0.17.0.
+
+    """
+
+    load: float = 0.0
+    duration_min: float = 0.0
+    sessions: int = 0
+    pending: int = 0
+
+    def to_dict(self) -> dict:
+        """Return the four totals, JSON-serialisable."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class WeeklyLoad:
+    """Totals of one week, Monday to Sunday.
+
+    Attributes:
+        week_start: Monday (ISO date).
+        week_end: Sunday (ISO date).
+        total: Totals of the week.
+        by_sport: Totals per sport code, for the sports practised that week;
+            sessions without a sport are under ``"other"``.
+
+    Added in 0.17.0.
+
+    """
+
+    week_start: str
+    week_end: str
+    total: LoadTotals
+    by_sport: dict[str, LoadTotals]
+
+    def to_dict(self) -> dict:
+        """Return the week and its totals, JSON-serialisable."""
+        return asdict(self)
+
+
+def _totals(sessions: list[dict]) -> LoadTotals:
+    """Totals of these sessions (``nan`` values are missing ones)."""
+    loads = [s.get("trimp") for s in sessions]
+    durations = [s.get("duration_min") for s in sessions]
+    return LoadTotals(
+        load=math.fsum(float(v) for v in loads if not _is_missing(v)),
+        duration_min=math.fsum(float(v) for v in durations if not _is_missing(v)),
+        sessions=len(sessions),
+        pending=sum(_is_missing(v) for v in loads),
+    )
+
+
+def load_totals(sessions: list[dict], day: str | _date, days: int = 7) -> LoadTotals:
+    """Total the sessions of the last ``days`` days, ``day`` included.
+
+    Added in 0.17.0.
+
+    Args:
+        sessions: Output of ``HRVRepository.load_training_sessions()``.
+        day: Last day of the period (ISO string or ``date``).
+        days: Length of the period.
+
+    Returns:
+        The totals; all 0 without a session in the period.
+
+    Raises:
+        ValueError: If ``day`` is not a valid date or ``days`` is below 1.
+
+    """
+    if days < 1:
+        raise ValueError(f"days must be at least 1, got {days}")
+    end = _as_date(day)
+    start = end - timedelta(days=days - 1)
+    return _totals([s for s in sessions if start <= _as_date(s["date"]) <= end])
+
+
+def weekly_load(
+    sessions: list[dict], start: str | _date, end: str | _date
+) -> list[WeeklyLoad]:
+    """Total the sessions per week, overall and per sport.
+
+    Weeks are whole, Monday to Sunday: ``start`` goes back to its Monday and
+    ``end`` forward to its Sunday. A week without a session is present, with
+    totals of 0.
+
+    Added in 0.17.0.
+
+    Args:
+        sessions: Output of ``HRVRepository.load_training_sessions()``.
+        start: A day of the first week (ISO string or ``date``).
+        end: A day of the last week.
+
+    Returns:
+        One :class:`WeeklyLoad` per week, in ascending order.
+
+    Raises:
+        ValueError: If a date is invalid or ``start`` is after ``end``.
+
+    """
+    first, last = _as_date(start), _as_date(end)
+    if first > last:
+        raise ValueError(f"start ({first}) must not be after end ({last})")
+    monday = first - timedelta(days=first.weekday())
+    by_week: dict[_date, list[dict]] = {}
+    while monday <= last:
+        by_week[monday] = []
+        monday += timedelta(days=7)
+    for s in sessions:
+        day = _as_date(s["date"])
+        week = by_week.get(day - timedelta(days=day.weekday()))
+        if week is not None:
+            week.append(s)
+
+    weeks = []
+    for monday, items in by_week.items():
+        by_sport: dict[str, list[dict]] = {}
+        for s in items:
+            by_sport.setdefault(normalize_sport(s.get("sport_type")), []).append(s)
+        weeks.append(
+            WeeklyLoad(
+                week_start=str(monday),
+                week_end=str(monday + timedelta(days=6)),
+                total=_totals(items),
+                by_sport={
+                    sport: _totals(by_sport[sport]) for sport in sorted(by_sport)
+                },
+            )
+        )
+    return weeks
+
+
+# ======================
+# EFFECT OF A SESSION
+# ======================
+
+
+@dataclass(frozen=True)
+class TrainingState:
+    """ATL, CTL, TSB and relative form of one day (not rounded).
+
+    Attributes:
+        atl: Acute Training Load (fatigue).
+        ctl: Chronic Training Load (fitness).
+        tsb: Training Stress Balance, CTL − ATL.
+        form_pct: TSB in % of CTL; ``None`` during the first 42 days of the
+            history, or when CTL is 0.
+        zone: Zone of ``form_pct`` (:func:`form_zone`), ``None`` likewise.
+
+    Added in 0.17.0.
+
+    """
+
+    atl: float
+    ctl: float
+    tsb: float
+    form_pct: float | None
+    zone: str | None
+
+
+@dataclass(frozen=True)
+class SessionEffect:
+    """State of the day of a session, without it and with it.
+
+    Attributes:
+        date: Day of the session (ISO date).
+        before: State without the session (its load set to 0).
+        after: State with it, as in :class:`TrainingLoad`.
+
+    Added in 0.17.0.
+
+    """
+
+    date: str
+    before: TrainingState
+    after: TrainingState
+
+    def to_dict(self) -> dict:
+        """Return the date and both states, JSON-serialisable (no ``nan``)."""
+        return asdict(self)
+
+
+def _state_on(sessions: list[dict], day: str) -> TrainingState:
+    """State of one day, from the whole history."""
+    tl = TrainingLoad.from_sessions(sessions)
+    i = tl.dates.index(day)
+    form = float(tl.form[i])
+    return TrainingState(
+        atl=float(tl.atl[i]),
+        ctl=float(tl.ctl[i]),
+        tsb=float(tl.tsb[i]),
+        form_pct=form if math.isfinite(form) else None,
+        zone=form_zone(form),
+    )
+
+
+def session_effect(sessions: list[dict], activity_id: str) -> SessionEffect | None:
+    """Show what one session changes on its day: fatigue, fitness and form.
+
+    Compares the **same day** without and with the session, which isolates its
+    effect. Comparing with the day before would mix it with the daily decay
+    and with the other sessions of the day.
+
+    Without the session means a load of 0; the session is not removed, as
+    removing the first one would move the start of the history, and the 42
+    days before the form is given.
+
+    Added in 0.17.0.
+
+    Args:
+        sessions: **Whole** history of the athlete, output of
+            ``HRVRepository.load_training_sessions()``.
+        activity_id: Session to study.
+
+    Returns:
+        The effect, or ``None`` when the session is pending (no load). Other
+        pending sessions count as 0, as in :class:`TrainingLoad`.
+
+    Raises:
+        ValueError: If no session has this ``activity_id``.
+
+    """
+    session = next((s for s in sessions if s["activity_id"] == activity_id), None)
+    if session is None:
+        raise ValueError("No session with this activity_id in the history")
+    if _is_missing(session["trimp"]):
+        return None
+    day = str(session["date"])[:10]
+    without = [s | {"trimp": 0.0} if s is session else s for s in sessions]
+    return SessionEffect(
+        date=day, before=_state_on(without, day), after=_state_on(sessions, day)
+    )

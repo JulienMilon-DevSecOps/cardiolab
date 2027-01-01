@@ -38,8 +38,12 @@ import numpy as np
 
 from cardiolab.analytics.training_load import (
     TrainingLoad,
+    explain_session_load,
+    load_totals,
+    session_effect,
     trimp_banister,
     trimp_hrv_based,
+    weekly_load,
 )
 from cardiolab.visualization.training_load_plots import (
     plot_atl_ctl_tsb,
@@ -71,6 +75,14 @@ t_banister = trimp_banister(
     sex="male",
 )
 print(f"  Banister TRIMP   (60 min, HR 145/185/50) : {t_banister:.2f}")
+
+# The same load explained, then a session still waiting for its data.
+explained = explain_session_load(
+    "banister", 60, hr_mean=145.0, hr_max=185.0, hr_rest=50.0, sex="male"
+)
+pending = explain_session_load("banister", 60, hr_max=185.0, hr_rest=50.0)
+print(f"    Heart rate reserve used : {explained.hr_reserve_share:.0%}")
+print(f"    Without the mean HR     : pending, missing {list(pending.missing)}")
 print()
 
 
@@ -92,6 +104,7 @@ for i in range(90):
         trimp = trimp_hrv_based(duration, readiness)
         sessions.append(
             {
+                "activity_id": f"session-{i}",
                 "date": str(d),
                 "trimp": trimp,
                 "sport_type": str(sport),
@@ -109,30 +122,35 @@ print("=" * 60)
 print("3. ATL / CTL / TSB — current training status")
 print("=" * 60)
 
-tl = TrainingLoad.from_sessions(sessions)
+# Until today, even if the last sessions are a few days old
+tl = TrainingLoad.from_sessions(sessions, until=today)
+state = tl.summary()
 
 print(f"\n  Period           : {tl.dates[0]} → {tl.dates[-1]}  ({len(tl.dates)} days)")
-print(f"  ATL (fatigue)    : {tl.atl[-1]:.1f}")
-print(f"  CTL (fitness)    : {tl.ctl[-1]:.1f}")
+print(f"  ATL (fatigue)    : {state['atl']:.1f}")
+print(f"  CTL (fitness)    : {state['ctl']:.1f}  ({state['ctl_trend']})")
+print(f"  TSB (form)       : {state['tsb']:+.1f}  ({state['form_pct']:+.0f} % of CTL)")
+print(f"  Zone             : {state['tsb_zone']}")
+
+week = load_totals(sessions, today)
 print(
-    f"  TSB (form)       : {tl.tsb[-1]:+.1f}  ({'fresh' if tl.tsb[-1] > 0 else 'fatigued'})"
+    f"  Last 7 days      : load {week.load:.0f}, {week.duration_min:.0f} min, "
+    f"{week.sessions} sessions"
 )
+print("\n  Load per week:")
+for w in weekly_load(sessions, today - timedelta(days=21), today):
+    sports = ", ".join(f"{sport} {t.load:.0f}" for sport, t in w.by_sport.items())
+    print(f"    {w.week_start} : {w.total.load:>4.0f}  ({sports})")
 print()
 
-# TSB interpretation zones:
-#   > +10  : Very fresh (low fitness risk of detraining)
-#   0–+10  : Optimal race window
-#   -10–0  : Normal training load
-#   < -10  : Accumulated fatigue (monitor recovery)
-if tl.tsb[-1] > 10:
-    zone = "Very fresh — consider maintaining load"
-elif tl.tsb[-1] > 0:
-    zone = "Optimal form — good for competition"
-elif tl.tsb[-1] > -10:
-    zone = "Normal training phase"
-else:
-    zone = "High fatigue — prioritise recovery"
-print(f"  Zone             : {zone}")
+
+effect = session_effect(sessions, sessions[-1]["activity_id"])
+print(f"  Effect of the last session ({effect.date}), without → with it:")
+print(f"    ATL (fatigue) : {effect.before.atl:.1f} → {effect.after.atl:.1f}")
+print(f"    CTL (fitness) : {effect.before.ctl:.1f} → {effect.after.ctl:.1f}")
+print(
+    f"    Form          : {effect.before.form_pct:+.0f} % → {effect.after.form_pct:+.0f} %"
+)
 print()
 
 
