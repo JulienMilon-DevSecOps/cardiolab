@@ -28,7 +28,7 @@ from __future__ import annotations
 import csv
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -424,6 +424,9 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
     Returns:
         Dictionary with keys:
 
+        * ``"start_time"`` (:class:`~datetime.datetime`) — time of the first
+          record, in UTC **with its time zone**. Saved with the session, it
+          recognises a file already imported. Added in 0.17.0.
         * ``"duration_min"`` (:class:`float`) — total duration in minutes,
           derived from the first and last ``timestamp`` fields.
         * ``"hr_mean"`` / ``"hr_max"`` (:class:`float` | ``None``) — mean and
@@ -448,6 +451,7 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
     """
     rec = parse_fit_records(filepath)
     return {
+        "start_time": rec.start.replace(tzinfo=UTC),
         "duration_min": round(rec.duration_sec / 60.0, 2),
         "hr_mean": _rounded_mean(rec.heart_rate),
         "hr_max": _finite_max(rec.heart_rate),

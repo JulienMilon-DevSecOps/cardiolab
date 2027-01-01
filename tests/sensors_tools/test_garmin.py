@@ -231,6 +231,7 @@ class TestExtractTrainingSessionGarmin:
         """Returns a dict with the expected keys (sport fields added in v0.3.4)."""
         result = extract_training_session_garmin(fit(records=_HR_ROWS))
         assert set(result.keys()) == {
+            "start_time",
             "duration_min",
             "hr_mean",
             "hr_max",
@@ -240,6 +241,12 @@ class TestExtractTrainingSessionGarmin:
             "sport",
             "sport_raw",
         }
+
+    def test_start_time_in_utc(self, fit):
+        """start_time is the first record, in UTC with its time zone."""
+        start = extract_training_session_garmin(fit(records=_HR_ROWS))["start_time"]
+        assert start.utcoffset() == timedelta(0)
+        assert start.replace(tzinfo=None) == START.replace(tzinfo=None)
 
     def test_hr_mean_computed(self, fit):
         """hr_mean is the mean of all recorded HR values."""

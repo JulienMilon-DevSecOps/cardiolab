@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — date, origin and start time of training sessions (#88)
+
+* **Migration V011, required before using this version**: `source` (`manual` / `file`),
+  `start_time` and `created_at` in `hrv_training_sessions`. Existing sessions are kept, with
+  `NULL` in the new columns.
+* `save_training_session(…, source=, start_time=)`. A user cannot have two sessions with the
+  same `start_time`: the second raises `DuplicateSessionError`, nothing is written and the
+  transaction stays usable.
+* `update_training_session(user_id, activity_id, date=…)`: the date can be corrected. The load
+  is not recomputed.
+* `load_training_session(user_id, activity_id)`: one session, or `None`.
+* `load_training_sessions` and `find_training_sessions` return the three new fields, times in
+  UTC.
+* `extract_training_session_garmin()` returns `start_time` (UTC, with its time zone).
+
 ## [0.16.0] - 2026-12-31
 
 ### Security — `user_id` required to change or delete a session (#83)
