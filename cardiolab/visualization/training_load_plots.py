@@ -10,6 +10,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
 
+from cardiolab._values import iso_day
 from cardiolab.labels import lbl
 from cardiolab.sports import SPORTS, normalize_sport
 from cardiolab.visualization._common import DARK, GRAY
@@ -292,7 +293,7 @@ def plot_trimp_history(
         # Group all activities by date — preserves multi-activity days
         sessions_by_date: dict[str, list[dict]] = defaultdict(list)
         for s in sessions:
-            sessions_by_date[str(s["date"])[:10]].append(s)
+            sessions_by_date[iso_day(s["date"])].append(s)
 
         # Draw bars: stacked for multi-activity days, single otherwise
         for i, date in enumerate(dates):

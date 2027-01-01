@@ -46,6 +46,7 @@ from datetime import date, timedelta
 import numpy as np
 from scipy import stats
 
+from cardiolab._values import iso_day
 from cardiolab.analytics.monitoring import _day, _sessions
 
 DEFAULT_FEATURES: tuple[str, ...] = ("ln_rmssd", "mean_hr", "dfa_alpha1", "sd_ratio")
@@ -501,7 +502,7 @@ def anomaly_report(
         )
         uni = detect_rmssd_anomaly(s, sessions, method="zscore")
         row = {
-            "date": str(s.date)[:10],
+            "date": iso_day(s.date),
             "zscore": uni.get("z", np.nan),
             "mahalanobis": res.distance,
             "threshold": res.threshold,

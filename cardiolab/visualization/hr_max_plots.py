@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
+from cardiolab._values import to_day
 from cardiolab.analytics.hr_max import (
     clean_heart_rate,
     heart_rate_1hz,
@@ -177,7 +176,7 @@ def plot_hr_max_history(
         if r.sport not in shown:
             label = lbl(labels, f"sport_{r.sport}", get_sport(r.sport).label_en)
             shown.add(r.sport)
-        day = date.fromisoformat(str(r.date)[:10])
+        day = to_day(r.date)
         ax.scatter(
             [day],
             [r.hr_max],
@@ -198,7 +197,7 @@ def plot_hr_max_history(
         )
     for k, o in enumerate(seen):
         ax.scatter(
-            [date.fromisoformat(str(o.date)[:10])],
+            [to_day(o.date)],
             [o.hr_max],
             marker="s",
             s=50,
