@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from datetime import date as date_type
 
@@ -517,6 +518,41 @@ class _SessionsMixin:
         with self._conn_or_raise().cursor() as cur:
             cur.execute(query, (*fields.values(), user_id, activity_id))
             return cur.rowcount > 0
+
+    def update_training_loads(
+        self, user_id: str, loads: Mapping[str, float | None]
+    ) -> int:
+        """Replace only the stored load of several activities, in one statement.
+
+        Added in 0.17.0.
+
+        Args:
+            user_id: Owner of the activities.
+            loads: New ``trimp`` per ``activity_id``; ``None`` clears it
+                (pending). An activity that does not exist or belongs to
+                another user is ignored.
+
+        Returns:
+            Number of activities updated.
+
+        Raises:
+            ValueError: If ``user_id`` is empty.
+            RuntimeError: If called outside a ``with`` block.
+            psycopg2.Error: If the update fails.
+
+        """
+        _check_user_id(user_id)
+        conn = self._conn_or_raise()
+        if not loads:
+            return 0
+        query = sql.SQL(
+            "UPDATE {table} AS t SET trimp = s.load\n"
+            "FROM unnest(%s::text[], %s::float8[]) AS s(id, load)\n"
+            "WHERE t.user_id = %s AND t.activity_id = s.id;"
+        ).format(table=sql.Identifier(self.training_sessions_table_name))
+        with conn.cursor() as cur:
+            cur.execute(query, (list(loads), list(loads.values()), user_id))
+            return cur.rowcount
 
     def delete_training_session(self, user_id: str, activity_id: str) -> bool:
         """Delete a training activity of a user.

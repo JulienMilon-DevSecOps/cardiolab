@@ -27,7 +27,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from cardiolab.analytics.baseline import Baseline
@@ -560,6 +560,8 @@ def _reprocess_training_loads(
 
     Changed in 0.5.0: such a session kept its stored load (status ``kept``),
     so changing method mixed two scales in ATL / CTL.
+    Changed in 0.17.0: without any raw recording of the main protocol, the
+    stored scores are used; the loads were cleared.
     """
     if not hasattr(repo, "load_training_sessions") or not _has_table(
         repo, "training_sessions_table_name"
@@ -570,14 +572,55 @@ def _reprocess_training_loads(
         return
     method = profile.get("load_method") or "hrv"
     scores = readiness.get(profile.get("primary_protocol") or "resting", {})
-    for s in repo.load_training_sessions(user_id):
-        date = str(s["date"])[:10]
-        if since is not None and date < since:
-            continue
+    if not scores:
+        # No raw RR for this protocol: its stored results were not even read
+        scores = _stored_scores(repo, user_id, profile)
+    sessions = [
+        s
+        for s in repo.load_training_sessions(user_id)
+        if since is None or str(s["date"])[:10] >= since
+    ]
+    changes = _load_changes(sessions, profile, scores)
+    for s, new, status in changes:
+        old = s.get("trimp")
+        report.sessions.append(
+            SessionChange(
+                "training",
+                str(s["date"])[:10],
+                status,
+                before={"trimp": old, "load_method": method},
+                after={"trimp": new, "load_method": method},
+                changed_fields=["trimp"] if _to_write(old, status) else [],
+            )
+        )
+    if not dry_run:
+        _write_loads(repo, user_id, changes)
+
+
+def _stored_scores(repo, user_id: str, profile: dict) -> dict[str, float]:
+    """Read the stored readiness of the main protocol (``{}`` if the method ignores it)."""
+    if (profile.get("load_method") or "hrv") != "hrv":
+        return {}
+    protocol = profile.get("primary_protocol") or "resting"
+    table = "ortho_table_name" if protocol == "orthostatic" else "table_name"
+    if not _has_table(repo, table):
+        return {}
+    return repo.load_readiness_scores(user_id, protocol)
+
+
+def _load_changes(
+    sessions: list[dict], profile: dict, scores: dict[str, float]
+) -> list[tuple[dict, float | None, str]]:
+    """``(session, new load, status)`` of each session — the single computation.
+
+    Shared by :func:`reprocess_sessions` and :func:`recompute_training_loads`.
+    """
+    changes = []
+    for s in sessions:
         new = session_load(
-            method,
+            profile.get("load_method") or "hrv",
             s.get("duration_min"),
-            readiness=scores.get(date),
+            readiness=scores.get(str(s["date"])[:10]),
             hr_mean=s.get("hr_mean"),
             hr_max=profile.get("hr_max"),
             hr_rest=profile.get("hr_rest"),
@@ -591,20 +634,116 @@ def _reprocess_training_loads(
             status = "unchanged"
         else:
             status = "changed"
-        report.sessions.append(
-            SessionChange(
-                "training",
-                date,
-                status,
-                before={"trimp": old, "load_method": method},
-                after={"trimp": new, "load_method": method},
-                changed_fields=["trimp"]
-                if new is None and old is not None or status == "changed"
-                else [],
-            )
-        )
-        if not dry_run and (status == "changed" or (new is None and old is not None)):
-            repo.update_training_session(user_id, s["activity_id"], trimp=new)
+        changes.append((s, new, status))
+    return changes
+
+
+def _to_write(old: float | None, status: str) -> bool:
+    """Whether a stored load is replaced, or cleared because it is now pending."""
+    return status == "changed" or (status == "pending" and old is not None)
+
+
+def _write_loads(repo, user_id: str, changes: list) -> None:
+    """Write the changed loads and clear the pending ones, in one statement."""
+    loads = {
+        s["activity_id"]: new
+        for s, new, status in changes
+        if _to_write(s.get("trimp"), status)
+    }
+    if loads:
+        repo.update_training_loads(user_id, loads)
+
+
+@dataclass(frozen=True)
+class TrainingLoadReport:
+    """Outcome of :func:`recompute_training_loads`: number of sessions per case.
+
+    Attributes:
+        method: Load method applied; ``None`` without a profile (nothing is
+            recomputed, every count is 0).
+        changed: Sessions with a new load.
+        unchanged: Sessions whose stored load was already right.
+        pending: Sessions without the data of the method: no load.
+        cleared: Among ``pending``, those losing a stored load.
+        dry_run: ``True`` if nothing was written.
+
+    Added in 0.17.0.
+
+    """
+
+    method: str | None
+    changed: int = 0
+    unchanged: int = 0
+    pending: int = 0
+    cleared: int = 0
+    dry_run: bool = False
+
+    def to_dict(self) -> dict:
+        """Return every field, JSON-serialisable."""
+        return asdict(self)
+
+
+def recompute_training_loads(
+    repo, user_id: str, *, dry_run: bool = False
+) -> TrainingLoadReport:
+    """Recompute every training load of a user from the stored profile.
+
+    To call after a change of load method, main protocol, heart rates or sex:
+    the methods have different scales, so the whole history must use the same
+    one. The stored readiness scores are read, never recomputed — use
+    :func:`reprocess_sessions` to analyse the recordings again.
+
+    A session without the data of the method becomes **pending**: its load is
+    cleared, never kept from another method. Nothing is committed: the writes
+    belong to the caller's transaction, so that the profile and the loads
+    change together.
+
+    Added in 0.17.0.
+
+    Args:
+        repo: An open ``HRVRepository`` (inside its ``with`` block).
+        user_id: Owner of the sessions.
+        dry_run: ``True`` to count the changes without writing.
+
+    Returns:
+        The number of loads changed, unchanged and pending.
+
+    Raises:
+        ValueError: If the profile is inconsistent (``hr_max`` ≤ ``hr_rest``
+            with the ``"banister"`` method…). Nothing is written.
+
+    Example::
+
+        with HRVRepository.from_env() as repo:
+            repo.update_user_profile(user_id, load_method="rpe")
+            report = recompute_training_loads(repo, user_id)
+        print(report.changed, report.cleared)
+
+    """
+    profile = _load_profile(repo, user_id)
+    if not profile:
+        return TrainingLoadReport(method=None, dry_run=dry_run)
+    sessions = (
+        repo.load_training_sessions(user_id)
+        if _has_table(repo, "training_sessions_table_name")
+        else []
+    )
+    scores = _stored_scores(repo, user_id, profile) if sessions else {}
+    changes = _load_changes(sessions, profile, scores)
+    if not dry_run:
+        _write_loads(repo, user_id, changes)
+    statuses = [status for _, _, status in changes]
+    return TrainingLoadReport(
+        method=profile.get("load_method") or "hrv",
+        changed=statuses.count("changed"),
+        unchanged=statuses.count("unchanged"),
+        pending=statuses.count("pending"),
+        cleared=sum(
+            status == "pending" and s.get("trimp") is not None
+            for s, _, status in changes
+        ),
+        dry_run=dry_run,
+    )
 
 
 def _baseline_entry(protocol: str, item):

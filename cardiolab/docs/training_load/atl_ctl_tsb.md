@@ -192,8 +192,9 @@ e.to_dict()           # JSON-serialisable
 - The explanation uses the values it is given. If the profile or the readiness of the day has
   changed since, its load may differ from the stored one.
 
-**Changing method** changes the scale: `reprocess_sessions()` recomputes every
-stored load with the profile's method. A session without the data of the new
+**Changing method** changes the scale: `recompute_training_loads()` (v0.17.0, see
+[reprocessing](../database/reprocessing.md)) recomputes every stored load with the profile's
+method, and so does `reprocess_sessions()`. A session without the data of the new
 method becomes **pending**: its stored load is cleared, never kept from the former
 method (changed in v0.5.0 — it was kept, which mixed two scales). The heart rate (`hr_mean`) and the RPE
 of each session are stored (migration V006) so that the loads can always be
