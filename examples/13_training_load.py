@@ -40,6 +40,7 @@ from cardiolab.analytics.training_load import (
     TrainingLoad,
     explain_session_load,
     load_totals,
+    session_effect,
     trimp_banister,
     trimp_hrv_based,
     weekly_load,
@@ -103,6 +104,7 @@ for i in range(90):
         trimp = trimp_hrv_based(duration, readiness)
         sessions.append(
             {
+                "activity_id": f"session-{i}",
                 "date": str(d),
                 "trimp": trimp,
                 "sport_type": str(sport),
@@ -139,6 +141,16 @@ print("\n  Load per week:")
 for w in weekly_load(sessions, today - timedelta(days=21), today):
     sports = ", ".join(f"{sport} {t.load:.0f}" for sport, t in w.by_sport.items())
     print(f"    {w.week_start} : {w.total.load:>4.0f}  ({sports})")
+print()
+
+
+effect = session_effect(sessions, sessions[-1]["activity_id"])
+print(f"  Effect of the last session ({effect.date}), without → with it:")
+print(f"    ATL (fatigue) : {effect.before.atl:.1f} → {effect.after.atl:.1f}")
+print(f"    CTL (fitness) : {effect.before.ctl:.1f} → {effect.after.ctl:.1f}")
+print(
+    f"    Form          : {effect.before.form_pct:+.0f} % → {effect.after.form_pct:+.0f} %"
+)
 print()
 
 

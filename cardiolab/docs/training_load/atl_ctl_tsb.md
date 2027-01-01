@@ -392,6 +392,30 @@ for week in weekly_load(sessions, "2026-12-01", "2026-12-31"):
 
 ---
 
+## Effect of a session
+
+Added in v0.17.0. What a session changes on its day, without it and with it:
+
+```python
+from cardiolab import session_effect
+
+effect = session_effect(sessions, activity_id)   # whole history of the athlete
+effect.before.atl, effect.after.atl              # 16.5 → 25.5 (load 68)
+effect.before.form_pct, effect.after.form_pct    # 47 % → 21 %
+effect.to_dict()                                 # JSON-serialisable, no nan
+```
+
+- Both states are those of the **same day**. Comparing with the day before would mix the
+  session with the daily decay and with the other sessions of the day.
+- Without the session = its load set to 0. Two sessions on the same day each have their own
+  effect.
+- A **pending** session gives `None`: its effect is not known. An unknown one raises
+  `ValueError`.
+- During the first 42 days, or when CTL is 0, `form_pct` and `zone` are `None`.
+- Values are not rounded.
+
+---
+
 ## Full computation flow
 
 ```
