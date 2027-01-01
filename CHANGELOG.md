@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.2] - 2027-01-01
+
 ### Fixed — duration of a `.fit` session without its pauses (#94)
 
 * `extract_training_session_garmin()`: `duration_min` is now the time of the watch's timer
