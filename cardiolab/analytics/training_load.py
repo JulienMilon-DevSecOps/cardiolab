@@ -1205,3 +1205,105 @@ def weekly_load(
             )
         )
     return weeks
+
+
+# ======================
+# EFFECT OF A SESSION
+# ======================
+
+
+@dataclass(frozen=True)
+class TrainingState:
+    """ATL, CTL, TSB and relative form of one day (not rounded).
+
+    Attributes:
+        atl: Acute Training Load (fatigue).
+        ctl: Chronic Training Load (fitness).
+        tsb: Training Stress Balance, CTL − ATL.
+        form_pct: TSB in % of CTL; ``None`` during the first 42 days of the
+            history, or when CTL is 0.
+        zone: Zone of ``form_pct`` (:func:`form_zone`), ``None`` likewise.
+
+    Added in 0.17.0.
+
+    """
+
+    atl: float
+    ctl: float
+    tsb: float
+    form_pct: float | None
+    zone: str | None
+
+
+@dataclass(frozen=True)
+class SessionEffect:
+    """State of the day of a session, without it and with it.
+
+    Attributes:
+        date: Day of the session (ISO date).
+        before: State without the session (its load set to 0).
+        after: State with it, as in :class:`TrainingLoad`.
+
+    Added in 0.17.0.
+
+    """
+
+    date: str
+    before: TrainingState
+    after: TrainingState
+
+    def to_dict(self) -> dict:
+        """Return the date and both states, JSON-serialisable (no ``nan``)."""
+        return asdict(self)
+
+
+def _state_on(sessions: list[dict], day: str) -> TrainingState:
+    """State of one day, from the whole history."""
+    tl = TrainingLoad.from_sessions(sessions)
+    i = tl.dates.index(day)
+    form = float(tl.form[i])
+    return TrainingState(
+        atl=float(tl.atl[i]),
+        ctl=float(tl.ctl[i]),
+        tsb=float(tl.tsb[i]),
+        form_pct=form if math.isfinite(form) else None,
+        zone=form_zone(form),
+    )
+
+
+def session_effect(sessions: list[dict], activity_id: str) -> SessionEffect | None:
+    """Show what one session changes on its day: fatigue, fitness and form.
+
+    Compares the **same day** without and with the session, which isolates its
+    effect. Comparing with the day before would mix it with the daily decay
+    and with the other sessions of the day.
+
+    Without the session means a load of 0; the session is not removed, as
+    removing the first one would move the start of the history, and the 42
+    days before the form is given.
+
+    Added in 0.17.0.
+
+    Args:
+        sessions: **Whole** history of the athlete, output of
+            ``HRVRepository.load_training_sessions()``.
+        activity_id: Session to study.
+
+    Returns:
+        The effect, or ``None`` when the session is pending (no load). Other
+        pending sessions count as 0, as in :class:`TrainingLoad`.
+
+    Raises:
+        ValueError: If no session has this ``activity_id``.
+
+    """
+    session = next((s for s in sessions if s["activity_id"] == activity_id), None)
+    if session is None:
+        raise ValueError("No session with this activity_id in the history")
+    if _is_missing(session["trimp"]):
+        return None
+    day = str(session["date"])[:10]
+    without = [s | {"trimp": 0.0} if s is session else s for s in sessions]
+    return SessionEffect(
+        date=day, before=_state_on(without, day), after=_state_on(sessions, day)
+    )
