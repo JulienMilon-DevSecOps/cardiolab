@@ -76,17 +76,21 @@ from cardiolab.analytics.scoring import (
 # ── Analytics — training load ─────────────────────────────────────────────────
 from cardiolab.analytics.training_load import (
     LoadExplanation,
+    LoadTotals,
     TrainingLoad,
+    WeeklyLoad,
     compute_atl,
     compute_ctl,
     compute_tsb,
     explain_session_load,
     load_readiness_for_date,
+    load_totals,
     missing_load_data,
     session_load,
     trimp_banister,
     trimp_hrv_based,
     trimp_session_rpe,
+    weekly_load,
 )
 from cardiolab.analytics.trends import trend_rmssd
 
@@ -166,6 +170,10 @@ __all__ = [
     "missing_load_data",
     "explain_session_load",
     "LoadExplanation",
+    "load_totals",
+    "LoadTotals",
+    "weekly_load",
+    "WeeklyLoad",
     "trimp_hrv_based",
     "trimp_banister",
     "trimp_session_rpe",
