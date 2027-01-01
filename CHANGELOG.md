@@ -22,6 +22,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   UTC.
 * `extract_training_session_garmin()` returns `start_time` (UTC, with its time zone).
 
+### Added — missing data and explanation of a session load (#89)
+
+* `missing_load_data(method, …)`: codes of the data a pending session still needs.
+* `explain_session_load(method, …)` → `LoadExplanation`: load, data used, data missing and
+  intermediate values (load factor, share of the heart rate reserve, sex coefficient), with
+  `to_dict()`. Same load as `session_load`, now exported by `cardiolab`.
+
+### Fixed — training load of a `nan` value (#89)
+
+* **A `nan` heart rate gave the maximal Banister load.** `session_load` now treats `nan` and
+  infinite values as missing data: the load is pending. Other loads are identical to 0.16.0.
+* `trimp_banister` called directly raises `ValueError` for a `nan` heart rate, and the three
+  load functions for a `nan` duration.
+* `trimp_banister` and `session_load` raise `ValueError` for an unknown `sex`: any value other
+  than `"male"` silently used the female coefficient.
+
 ## [0.16.0] - 2026-12-31
 
 ### Security — `user_id` required to change or delete a session (#83)
