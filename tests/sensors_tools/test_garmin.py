@@ -354,6 +354,64 @@ class TestExtractTrainingSessionGarminDuration:
         assert rec.timer_sec == 3000.0
 
 
+class TestExtractTrainingSessionGarminMeans:
+    """Means weighted by the time between the records (v0.17.3)."""
+
+    def _means(self, fit, points, field="heart_rate"):
+        """Means of ``(second, value)`` points."""
+        rows = [
+            {"timestamp": START + timedelta(seconds=s), field: v} for s, v in points
+        ]
+        result = extract_training_session_garmin(fit(records=rows))
+        return result["hr_mean"] if field == "heart_rate" else result["power_mean"]
+
+    @pytest.mark.parametrize("step", [1, 5, 20, 60])
+    def test_regular_records_give_the_plain_mean(self, fit, step):
+        """Same interval everywhere: the mean of the records, as before."""
+        points = [(i * step, hr) for i, hr in enumerate(_HR_SAMPLES)]
+        assert self._means(fit, points) == pytest.approx(np.mean(_HR_SAMPLES), abs=0.05)
+
+    @pytest.mark.parametrize("field", ["heart_rate", "power"])
+    def test_irregular_records(self, fit, field):
+        """A value held 10 s counts ten times one held 1 s."""
+        points = [(0, 150), (10, 100), (11, 100), (12, 100)]
+        # 150 for 10 s, then 100 for 1 + 1 + 1 s (usual interval: 1 s)
+        assert self._means(fit, points, field) == round((1500 + 300) / 13, 1)
+
+    def test_long_smart_recording_gap_is_not_a_pause(self, fit):
+        """Up to 30 s without a record, the last value still counts."""
+        points = [(0, 150), (30, 100), (31, 100), (32, 100)]
+        assert self._means(fit, points) == round((150 * 30 + 300) / 33, 1)
+
+    def test_pause_does_not_count(self, fit):
+        """The value before a pause counts for the usual interval only."""
+        points = [(0, 100), (1, 100), (2, 160), (602, 100), (603, 100)]
+        assert self._means(fit, points) == 112.0
+
+    @pytest.mark.parametrize("missing", [None, 0])
+    def test_drop_out_is_left_out_with_its_time(self, fit, missing):
+        """The time without heart rate is not given to the value before it."""
+        points = [(0, 150), (1, missing), (21, 100), (22, 100)]
+        assert self._means(fit, points) == round(350 / 3, 1)
+
+    def test_single_record(self, fit):
+        """One record gives its own value."""
+        assert self._means(fit, [(0, 142)]) == 142.0
+
+    def test_records_at_the_same_time(self, fit):
+        """Without any duration, the plain mean is used."""
+        assert self._means(fit, [(0, 140), (0, 150)]) == 145.0
+
+    def test_no_value(self, fit):
+        """No heart rate at all: ``None``."""
+        assert self._means(fit, [(0, None), (1, 0)]) is None
+
+    def test_value_only_where_time_is_zero(self, fit):
+        """The only values have no duration: their plain mean."""
+        points = [(0, 140), (0, 150), (0, None), (1, None)]
+        assert self._means(fit, points) == 145.0
+
+
 class TestExtractTrainingSessionGarminSport:
     """Sport read from the FIT session / sport messages (v0.3.4)."""
 
