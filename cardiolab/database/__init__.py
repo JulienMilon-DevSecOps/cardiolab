@@ -7,7 +7,9 @@ from cardiolab.database.repository import HRVRepository, OrthostaticRecord
 from cardiolab.database.reprocess import (
     ReprocessReport,
     SessionChange,
+    TrainingLoadReport,
     analyse_session,
+    recompute_training_loads,
     reprocess_sessions,
 )
 
@@ -22,4 +24,6 @@ __all__ = [
     "analyse_session",
     "ReprocessReport",
     "SessionChange",
+    "recompute_training_loads",
+    "TrainingLoadReport",
 ]

@@ -320,6 +320,51 @@ class _ProtocolsMixin:
             cur.execute(query, (list(by_day), list(by_day.values()), user_id))
             return cur.rowcount
 
+    # ── Readiness scores ──────────────────────────────────────────────────
+
+    def load_readiness_scores(self, user_id: str, protocol: str) -> dict[str, float]:
+        """Load only the stored readiness score of each day.
+
+        One light query, without the other values of the measurements.
+
+        Added in 0.17.0.
+
+        Args:
+            user_id: Owner of the measurements.
+            protocol: ``"resting"`` (``score``) or ``"orthostatic"``
+                (``readiness_score``, supine phase).
+
+        Returns:
+            ``{ISO date: score}`` in ascending order, days without a score
+            left out.
+
+        Raises:
+            ValueError: If ``protocol`` has no readiness score.
+            RuntimeError: If called outside a ``with`` block.
+            psycopg2.Error: If the query fails.
+
+        """
+        sources = {
+            "resting": (self.table_name, "score"),
+            "orthostatic": (self.ortho_table_name, "readiness_score"),
+        }
+        if protocol not in sources:
+            raise ValueError(
+                f"No readiness score for protocol {protocol!r}. "
+                f"Choose from {', '.join(sources)}."
+            )
+        table, column = sources[protocol]
+        query = sql.SQL(
+            "SELECT date, {column} FROM {table}\n"
+            "WHERE user_id = %s AND {column} IS NOT NULL ORDER BY date ASC;"
+        ).format(column=sql.Identifier(column), table=sql.Identifier(table))
+        with self._conn_or_raise().cursor() as cur:
+            cur.execute(query, (user_id,))
+            rows = cur.fetchall()
+        return {
+            str(day)[:10]: float(score) for day, score in rows if math.isfinite(score)
+        }
+
     # ── Cardiac coherence ─────────────────────────────────────────────────
 
     def create_coherence_table(self) -> None:
