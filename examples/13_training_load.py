@@ -38,6 +38,7 @@ import numpy as np
 
 from cardiolab.analytics.training_load import (
     TrainingLoad,
+    explain_session_load,
     trimp_banister,
     trimp_hrv_based,
 )
@@ -71,6 +72,14 @@ t_banister = trimp_banister(
     sex="male",
 )
 print(f"  Banister TRIMP   (60 min, HR 145/185/50) : {t_banister:.2f}")
+
+# The same load explained, then a session still waiting for its data.
+explained = explain_session_load(
+    "banister", 60, hr_mean=145.0, hr_max=185.0, hr_rest=50.0, sex="male"
+)
+pending = explain_session_load("banister", 60, hr_max=185.0, hr_rest=50.0)
+print(f"    Heart rate reserve used : {explained.hr_reserve_share:.0%}")
+print(f"    Without the mean HR     : pending, missing {list(pending.missing)}")
 print()
 
 

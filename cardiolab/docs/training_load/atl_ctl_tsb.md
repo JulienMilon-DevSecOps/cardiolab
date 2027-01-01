@@ -165,6 +165,33 @@ A session missing the data of its method is **pending** (`None`): its load is
 never computed with another method. Pending sessions count as no load in
 ATL / CTL until the data arrives (e.g. the RPE is entered later).
 
+**What is missing, and how the load was obtained** (since v0.17.0), with the same
+parameters as `session_load`:
+
+```python
+from cardiolab import explain_session_load, missing_load_data
+
+missing_load_data("banister", 52, hr_max=185)        # ['hr_mean', 'hr_rest']
+
+e = explain_session_load("banister", 52, hr_mean=125, hr_max=185, hr_rest=56, sex="female")
+e.load                # 67.95 — same value as session_load
+e.hr_reserve_share    # 0.535 — 53 % of the heart rate reserve
+e.sex_coefficient     # 1.67
+e.to_dict()           # JSON-serialisable
+```
+
+| Method | Possible codes | Intermediate values |
+|---|---|---|
+| `hrv` | `duration_min`, `readiness` | `load_factor` = 1 − readiness / 100 |
+| `banister` | `duration_min`, `hr_mean`, `hr_max`, `hr_rest` | `hr_reserve_share` (0–1), `sex_coefficient`, `sex_assumed` (no sex given: male coefficient) |
+| `rpe` | `duration_min`, `rpe` | — |
+
+- `None`, `nan` and infinite values are missing data, and so is a duration of 0 or less.
+- An out-of-range value (readiness of 120, RPE of 11, unknown sex) is not missing: it raises
+  `ValueError`.
+- The explanation uses the values it is given. If the profile or the readiness of the day has
+  changed since, its load may differ from the stored one.
+
 **Changing method** changes the scale: `reprocess_sessions()` recomputes every
 stored load with the profile's method. A session without the data of the new
 method becomes **pending**: its stored load is cleared, never kept from the former

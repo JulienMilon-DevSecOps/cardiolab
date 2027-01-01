@@ -55,7 +55,7 @@ References:
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date as _date
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
@@ -71,6 +71,31 @@ from cardiolab.analytics.scoring import (
 
 if TYPE_CHECKING:
     from cardiolab.database.repository import HRVRepository
+
+
+def _is_missing(value: float | None) -> bool:
+    """Whether a value is absent: ``None``, ``nan`` or infinite."""
+    return value is None or not math.isfinite(value)
+
+
+def _check_duration(duration_min: float) -> None:
+    """Raise ValueError unless the duration is a finite number above 0."""
+    if not (math.isfinite(duration_min) and duration_min > 0.0):
+        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+
+
+def _hrv_load_factor(readiness_score: float) -> float:
+    """Weight of a minute in the HRV-based load, from the readiness score."""
+    return 1.0 - readiness_score / 100.0
+
+
+SEX_COEFFICIENTS: dict[str, float] = {"male": 1.92, "female": 1.67}
+"""Exponent ``b`` of the Banister load, per sex (Banister 1991)."""
+
+
+def _hr_reserve_share(hr_mean: float, hr_max: float, hr_rest: float) -> float:
+    """Share of the heart rate reserve used by the session, kept in [0, 1]."""
+    return max(0.0, min(1.0, (hr_mean - hr_rest) / (hr_max - hr_rest)))
 
 
 def trimp_hrv_based(duration_min: float, readiness_score: float) -> float:
@@ -100,11 +125,10 @@ def trimp_hrv_based(duration_min: float, readiness_score: float) -> float:
     the session (see ``docs/training_load/atl_ctl_tsb.md``).
 
     """
-    if duration_min <= 0.0:
-        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+    _check_duration(duration_min)
     if not (0.0 <= readiness_score <= 100.0):
         raise ValueError(f"readiness_score must be in [0, 100], got {readiness_score}")
-    return duration_min * (1.0 - readiness_score / 100.0)
+    return duration_min * _hrv_load_factor(readiness_score)
 
 
 def trimp_banister(
@@ -138,7 +162,10 @@ def trimp_banister(
         TRIMP as a non-negative float (dimensionless).
 
     Raises:
-        ValueError: If ``duration_min`` ≤ 0 or ``hr_max`` ≤ ``hr_rest``.
+        ValueError: If ``duration_min`` ≤ 0, ``hr_max`` ≤ ``hr_rest``, a heart
+            rate is not a finite number, or ``sex`` is unknown. Changed in
+            0.17.0: a ``nan`` heart rate gave the maximal load, and an
+            unknown ``sex`` the female coefficient.
 
     References:
         Banister EW. (1991). Modeling elite athletic performance. In:
@@ -146,14 +173,20 @@ def trimp_banister(
         Kinetics, pp. 403–424.
 
     """
-    if duration_min <= 0.0:
-        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+    _check_duration(duration_min)
+    if not all(math.isfinite(hr) for hr in (hr_mean, hr_max, hr_rest)):
+        raise ValueError(
+            "hr_mean, hr_max and hr_rest must be finite numbers, got "
+            f"{hr_mean}, {hr_max}, {hr_rest}"
+        )
+    if sex not in SEX_COEFFICIENTS:
+        raise ValueError(
+            f"Unknown sex: {sex!r}. Choose from {', '.join(SEX_COEFFICIENTS)}."
+        )
     if hr_max <= hr_rest:
         raise ValueError(f"hr_max ({hr_max}) must be greater than hr_rest ({hr_rest})")
-    b = 1.92 if sex == "male" else 1.67
-    hrr = (hr_mean - hr_rest) / (hr_max - hr_rest)
-    hrr = max(0.0, min(1.0, hrr))
-    return duration_min * hrr * math.exp(b * hrr)
+    hrr = _hr_reserve_share(hr_mean, hr_max, hr_rest)
+    return duration_min * hrr * math.exp(SEX_COEFFICIENTS[sex] * hrr)
 
 
 RPE_SCALE: dict[int, str] = {
@@ -232,8 +265,7 @@ def trimp_session_rpe(duration_min: float, rpe: int) -> float:
         Research*, 15(1), 109–115.
 
     """
-    if duration_min <= 0.0:
-        raise ValueError(f"duration_min must be > 0, got {duration_min}")
+    _check_duration(duration_min)
     value = validate_rpe(rpe)
     if value is None:
         raise ValueError("rpe is required for the session-RPE load")
@@ -257,7 +289,15 @@ LOAD_METHOD_REQUIREMENTS: dict[str, dict[str, str]] = {
         "other": "—",
     },
 }
-"""Minimum data of each load method — without them the load stays pending (``None``)."""
+"""Minimum data of each load method — without them the load stays pending (``None``).
+
+Sentences for a reader; :func:`missing_load_data` gives codes for a program."""
+
+_LOAD_INPUTS: dict[str, tuple[str, ...]] = {
+    "hrv": ("duration_min", "readiness"),
+    "banister": ("duration_min", "hr_mean", "hr_max", "hr_rest"),
+    "rpe": ("duration_min", "rpe"),
+}
 
 
 def validate_load_method(method: str) -> str:
@@ -279,6 +319,64 @@ def validate_load_method(method: str) -> str:
             f"Unknown load method {method!r}. Choose from {', '.join(LOAD_METHODS)}."
         )
     return method
+
+
+def missing_load_data(
+    method: str,
+    duration_min: float | None,
+    *,
+    readiness: float | None = None,
+    hr_mean: float | None = None,
+    hr_max: float | None = None,
+    hr_rest: float | None = None,
+    sex: str | None = "male",
+    rpe: int | None = None,
+) -> list[str]:
+    """List the data a session still needs before its load can be computed.
+
+    Takes the parameters of :func:`session_load`; the data the method does not
+    use is ignored. ``None``, ``nan`` and infinite values are missing, and so
+    is a duration of 0 or less. A missing ``sex`` never prevents the
+    computation (male coefficient).
+
+    The values are not checked: a readiness of 120 is not missing, it is
+    refused by :func:`session_load`.
+
+    Added in 0.17.0.
+
+    Args:
+        method: Load method (:data:`LOAD_METHODS`).
+        duration_min: Session duration in minutes.
+        readiness: Score de forme of the day (``"hrv"``).
+        hr_mean: Mean HR of the session (``"banister"``).
+        hr_max: Maximal HR of the athlete (``"banister"``).
+        hr_rest: Resting HR of the athlete (``"banister"``).
+        sex: Not required by any method.
+        rpe: Perceived effort 0–10 (``"rpe"``).
+
+    Returns:
+        Codes among ``"duration_min"``, ``"readiness"``, ``"hr_mean"``,
+        ``"hr_max"``, ``"hr_rest"`` and ``"rpe"``, in this order. Empty when
+        the load can be computed.
+
+    Raises:
+        ValueError: If ``method`` is unknown.
+
+    """
+    validate_load_method(method)
+    values = {
+        "duration_min": duration_min,
+        "readiness": readiness,
+        "hr_mean": hr_mean,
+        "hr_max": hr_max,
+        "hr_rest": hr_rest,
+        "rpe": rpe,
+    }
+    return [
+        name
+        for name in _LOAD_INPUTS[method]
+        if _is_missing(values[name]) or (name == "duration_min" and values[name] <= 0)
+    ]
 
 
 def session_load(
@@ -303,7 +401,11 @@ def session_load(
     * ``"rpe"`` — :func:`trimp_session_rpe` (needs ``rpe``).
 
     A session without the data its method needs is **pending** (``None``):
-    its load is never computed with another method.
+    its load is never computed with another method. :func:`missing_load_data`
+    tells what it lacks, :func:`explain_session_load` how the load was obtained.
+
+    Changed in 0.17.0: a ``nan`` value is missing data. It gave the maximal
+    load with ``"banister"``, and an error with the other methods.
 
     Args:
         method: Load method (:data:`LOAD_METHODS`).
@@ -312,7 +414,8 @@ def session_load(
         hr_mean: Mean HR of the session (``"banister"``).
         hr_max: Maximal HR of the athlete (``"banister"``).
         hr_rest: Resting HR of the athlete (``"banister"``).
-        sex: ``"male"`` / ``"female"`` (``"banister"`` coefficient).
+        sex: ``"male"`` / ``"female"`` (``"banister"`` coefficient); ``None``
+            uses the male one.
         rpe: Perceived effort 0–10 (``"rpe"``).
 
     Returns:
@@ -322,16 +425,140 @@ def session_load(
         ValueError: If ``method`` is unknown or a value is out of range.
 
     """
-    validate_load_method(method)
-    if not duration_min or duration_min <= 0:
+    if missing_load_data(
+        method,
+        duration_min,
+        readiness=readiness,
+        hr_mean=hr_mean,
+        hr_max=hr_max,
+        hr_rest=hr_rest,
+        rpe=rpe,
+    ):
         return None
     if method == "hrv":
-        return None if readiness is None else trimp_hrv_based(duration_min, readiness)
+        return trimp_hrv_based(duration_min, readiness)
     if method == "banister":
-        if None in (hr_mean, hr_max, hr_rest):
-            return None
         return trimp_banister(duration_min, hr_mean, hr_max, hr_rest, sex=sex or "male")
-    return None if rpe is None else trimp_session_rpe(duration_min, rpe)
+    return trimp_session_rpe(duration_min, rpe)
+
+
+@dataclass(frozen=True)
+class LoadExplanation:
+    """How the load of a session was obtained, or what it still needs.
+
+    The intermediate values are ``None`` when the method does not use them and
+    while the load is pending.
+
+    Attributes:
+        method: Load method (:data:`LOAD_METHODS`).
+        load: Same value as :func:`session_load`; ``None`` = pending.
+        inputs: Data used by the method, by code (without the missing ones).
+        missing: Codes of the missing data (:func:`missing_load_data`).
+        load_factor: ``"hrv"`` — ``1 − readiness / 100``, the weight of a
+            minute.
+        hr_reserve_share: ``"banister"`` — share of the heart rate reserve,
+            in [0, 1].
+        sex_coefficient: ``"banister"`` — exponent
+            (:data:`SEX_COEFFICIENTS`).
+        sex_assumed: ``"banister"`` — ``True`` when the sex is not given and
+            the male coefficient was used.
+
+    Added in 0.17.0.
+
+    """
+
+    method: str
+    load: float | None
+    inputs: dict[str, float]
+    missing: tuple[str, ...] = ()
+    load_factor: float | None = None
+    hr_reserve_share: float | None = None
+    sex_coefficient: float | None = None
+    sex_assumed: bool | None = None
+
+    def to_dict(self) -> dict:
+        """Return every field, JSON-serialisable."""
+        return {**asdict(self), "missing": list(self.missing)}
+
+
+def explain_session_load(
+    method: str,
+    duration_min: float | None,
+    *,
+    readiness: float | None = None,
+    hr_mean: float | None = None,
+    hr_max: float | None = None,
+    hr_rest: float | None = None,
+    sex: str | None = "male",
+    rpe: int | None = None,
+) -> LoadExplanation:
+    """Explain the load of one session: data used, data missing, intermediate values.
+
+    The load is the one of :func:`session_load` with the same values. It may
+    differ from a stored load if the profile or the readiness of the day has
+    changed since.
+
+    Added in 0.17.0.
+
+    Args:
+        method: Load method (:data:`LOAD_METHODS`).
+        duration_min: Session duration in minutes.
+        readiness: Score de forme of the day (``"hrv"``).
+        hr_mean: Mean HR of the session (``"banister"``).
+        hr_max: Maximal HR of the athlete (``"banister"``).
+        hr_rest: Resting HR of the athlete (``"banister"``).
+        sex: ``"male"`` / ``"female"`` (``"banister"`` coefficient); ``None``
+            uses the male one, reported by ``sex_assumed``.
+        rpe: Perceived effort 0–10 (``"rpe"``).
+
+    Returns:
+        The explanation, pending (``load=None``) when data is missing.
+
+    Raises:
+        ValueError: If ``method`` is unknown or a value is out of range, as in
+            :func:`session_load`.
+
+    Examples:
+        >>> e = explain_session_load(
+        ...     "banister", 52, hr_mean=125, hr_max=185, hr_rest=56, sex="female"
+        ... )
+        >>> round(e.load), round(e.hr_reserve_share, 2)
+        (68, 0.53)
+        >>> explain_session_load("hrv", 60).missing
+        ('readiness',)
+
+    """
+    values = {
+        "readiness": readiness,
+        "hr_mean": hr_mean,
+        "hr_max": hr_max,
+        "hr_rest": hr_rest,
+        "rpe": rpe,
+    }
+    load = session_load(method, duration_min, sex=sex, **values)
+    missing = missing_load_data(method, duration_min, **values)
+    values["duration_min"] = duration_min
+    inputs = {
+        name: float(values[name])
+        for name in _LOAD_INPUTS[method]
+        if name not in missing
+    }
+    details: dict = {}
+    if load is not None and method == "hrv":
+        details["load_factor"] = float(_hrv_load_factor(readiness))
+    elif load is not None and method == "banister":
+        details = {
+            "hr_reserve_share": float(_hr_reserve_share(hr_mean, hr_max, hr_rest)),
+            "sex_coefficient": SEX_COEFFICIENTS[sex or "male"],
+            "sex_assumed": not sex,
+        }
+    return LoadExplanation(
+        method=method,
+        load=None if load is None else float(load),
+        inputs=inputs,
+        missing=tuple(missing),
+        **details,
+    )
 
 
 def load_readiness_for_date(

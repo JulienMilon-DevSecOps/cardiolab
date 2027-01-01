@@ -75,11 +75,15 @@ from cardiolab.analytics.scoring import (
 
 # ── Analytics — training load ─────────────────────────────────────────────────
 from cardiolab.analytics.training_load import (
+    LoadExplanation,
     TrainingLoad,
     compute_atl,
     compute_ctl,
     compute_tsb,
+    explain_session_load,
     load_readiness_for_date,
+    missing_load_data,
+    session_load,
     trimp_banister,
     trimp_hrv_based,
     trimp_session_rpe,
@@ -158,6 +162,10 @@ __all__ = [
     "compute_atl",
     "compute_ctl",
     "compute_tsb",
+    "session_load",
+    "missing_load_data",
+    "explain_session_load",
+    "LoadExplanation",
     "trimp_hrv_based",
     "trimp_banister",
     "trimp_session_rpe",
