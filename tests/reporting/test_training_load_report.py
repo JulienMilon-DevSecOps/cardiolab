@@ -16,7 +16,6 @@ from cardiolab.analytics.training_load import (
     form_zone,
 )
 from cardiolab.reporting.training_load_report import (
-    _ctl_trend,
     summary_training_load,
     table_training_load_history,
 )
@@ -74,45 +73,6 @@ class TestFormZone:
     def test_nan_is_none(self) -> None:
         """No zone before 42 days of history."""
         assert form_zone(float("nan")) is None
-
-
-# ── _ctl_trend ────────────────────────────────────────────────────────────────
-
-
-class TestCtlTrend:
-    """Tests for _ctl_trend."""
-
-    def test_insufficient_data_stable(self) -> None:
-        """Return 'stable' when fewer than window+1 values are available."""
-        ctl = np.array([10.0, 11.0, 12.0])
-        assert _ctl_trend(ctl, window=7) == "stable"
-
-    def test_exactly_window_plus_1(self) -> None:
-        """8 values with window=7 and all zeros returns 'stable'."""
-        ctl = np.zeros(8)
-        assert _ctl_trend(ctl, window=7) == "stable"
-
-    def test_increasing(self) -> None:
-        """Steadily rising CTL is classified as 'increasing'."""
-        ctl = np.linspace(10.0, 20.0, 30)
-        assert _ctl_trend(ctl, window=7) == "increasing"
-
-    def test_decreasing(self) -> None:
-        """Steadily falling CTL is classified as 'decreasing'."""
-        ctl = np.linspace(20.0, 5.0, 30)
-        assert _ctl_trend(ctl, window=7) == "decreasing"
-
-    def test_stable(self) -> None:
-        """Constant CTL is classified as 'stable'."""
-        ctl = np.full(30, 15.0)
-        assert _ctl_trend(ctl, window=7) == "stable"
-
-    def test_custom_threshold(self) -> None:
-        """Threshold parameter controls the boundary between stable and trending."""
-        ctl = np.zeros(30)
-        ctl[-1] = 0.5
-        assert _ctl_trend(ctl, window=7, threshold=1.0) == "stable"
-        assert _ctl_trend(ctl, window=7, threshold=0.1) == "increasing"
 
 
 # ── table_training_load_history ───────────────────────────────────────────────

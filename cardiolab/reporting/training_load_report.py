@@ -27,22 +27,6 @@ from cardiolab.reporting._core import (
     highlight_category,
 )
 
-
-def _ctl_trend(
-    ctl_array: list | object, window: int = 7, threshold: float = 1.0
-) -> str:
-    """Return 'increasing', 'stable', or 'decreasing' based on CTL over *window* days."""
-    n = len(ctl_array)
-    if n < window + 1:
-        return "stable"
-    diff = float(ctl_array[-1]) - float(ctl_array[-(window + 1)])
-    if diff > threshold:
-        return "increasing"
-    if diff < -threshold:
-        return "decreasing"
-    return "stable"
-
-
 # ── Public functions ───────────────────────────────────────────────────────────
 
 
@@ -111,44 +95,20 @@ def table_training_load_history(
 def summary_training_load(training_load: TrainingLoad) -> dict:
     """Return a scalar summary of the latest training load state.
 
-    All values are computed from the last day in ``training_load``.
+    Same as :meth:`TrainingLoad.summary
+    <cardiolab.analytics.training_load.TrainingLoad.summary>`, which does not
+    need pandas.
 
     Args:
         training_load: A populated
             :class:`~cardiolab.analytics.training_load.TrainingLoad` instance.
 
     Returns:
-        A dict with keys:
-
-        * ``atl`` — latest Acute Training Load (fatigue), rounded to 2 d.p.
-        * ``ctl`` — latest Chronic Training Load (fitness), rounded to 2 d.p.
-        * ``tsb`` — latest Training Stress Balance (form), rounded to 2 d.p.
-        * ``form_pct`` — TSB in % of CTL, rounded to 1 d.p. (``None``
-          during the first 42 days).
-        * ``load_ratio`` — ATL / CTL, rounded to 2 d.p. (``None`` likewise).
-        * ``tsb_zone`` — zone of ``form_pct`` (``None`` likewise).
-        * ``ctl_trend`` — ``"increasing"`` / ``"stable"`` / ``"decreasing"``
-          based on the 7-day CTL change.
+        A dict with keys ``atl``, ``ctl``, ``tsb``, ``form_pct``,
+        ``load_ratio``, ``tsb_zone`` and ``ctl_trend``.
 
     Raises:
         ValueError: If ``training_load`` contains no data.
 
     """
-    if not training_load.dates:
-        raise ValueError("TrainingLoad must contain at least one day of data.")
-
-    atl = round(float(training_load.atl[-1]), 2)
-    ctl = round(float(training_load.ctl[-1]), 2)
-    tsb = round(float(training_load.tsb[-1]), 2)
-    form = float(training_load.form[-1])
-    known = form == form  # not nan
-
-    return {
-        "atl": atl,
-        "ctl": ctl,
-        "tsb": tsb,
-        "form_pct": round(form, 1) if known else None,
-        "load_ratio": round(1.0 - form / 100.0, 2) if known else None,
-        "tsb_zone": form_zone(form),
-        "ctl_trend": _ctl_trend(training_load.ctl),
-    }
+    return training_load.summary()

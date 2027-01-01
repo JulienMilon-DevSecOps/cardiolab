@@ -68,6 +68,7 @@ from cardiolab.analytics.scoring import (
     orthostatic_readiness_score,
     readiness_score_multi,
 )
+from cardiolab.sports import normalize_sport
 
 if TYPE_CHECKING:
     from cardiolab.database.repository import HRVRepository
@@ -76,6 +77,11 @@ if TYPE_CHECKING:
 def _is_missing(value: float | None) -> bool:
     """Whether a value is absent: ``None``, ``nan`` or infinite."""
     return value is None or not math.isfinite(value)
+
+
+def _as_date(day: str | _date) -> _date:
+    """Day given as an ISO string (only ``[:10]`` is used) or a ``date``."""
+    return _date.fromisoformat(str(day)[:10])
 
 
 def _check_duration(duration_min: float) -> None:
@@ -784,6 +790,28 @@ def form_zone(form_pct: float) -> str | None:
     return "overload"
 
 
+CTL_TREND_PCT = 2.0
+"""Change of CTL over 7 days, in %, above which it rises or falls.
+
+A cardiolab choice, not a published value. Relative, because the scales of the
+load methods differ by up to ×10."""
+
+
+def _ctl_trend(
+    ctl: np.ndarray, window: int = 7, threshold_pct: float = CTL_TREND_PCT
+) -> str:
+    """``"increasing"``, ``"stable"`` or ``"decreasing"`` CTL over ``window`` days."""
+    if len(ctl) < window + 1:
+        return "stable"
+    before, now = float(ctl[-(window + 1)]), float(ctl[-1])
+    limit = abs(before) * threshold_pct / 100.0
+    if now - before > limit:
+        return "increasing"
+    if now - before < -limit:
+        return "decreasing"
+    return "stable"
+
+
 # ======================
 # TrainingLoad CLASS
 # ======================
@@ -860,6 +888,45 @@ class TrainingLoad:
             form=self.form[keep],
         )
 
+    def summary(self) -> dict:
+        """Summarise the last day of the series, JSON-serialisable.
+
+        For the state on a given day, build the series with
+        ``from_sessions(sessions, until=day)`` and crop it with
+        ``between(end=day)``.
+
+        Added in 0.17.0.
+
+        Returns:
+            A dict with keys:
+
+            * ``atl`` / ``ctl`` / ``tsb`` — rounded to 2 decimals;
+            * ``form_pct`` — TSB in % of CTL, 1 decimal (``None`` during the
+              first 42 days);
+            * ``load_ratio`` — ATL / CTL, 2 decimals (``None`` likewise);
+            * ``tsb_zone`` — zone of ``form_pct`` (``None`` likewise);
+            * ``ctl_trend`` — ``"increasing"``, ``"stable"`` or
+              ``"decreasing"``: change of CTL over 7 days, beyond
+              :data:`CTL_TREND_PCT`.
+
+        Raises:
+            ValueError: If the series is empty.
+
+        """
+        if not self.dates:
+            raise ValueError("TrainingLoad must contain at least one day of data.")
+        form = float(self.form[-1])
+        known = math.isfinite(form)
+        return {
+            "atl": round(float(self.atl[-1]), 2),
+            "ctl": round(float(self.ctl[-1]), 2),
+            "tsb": round(float(self.tsb[-1]), 2),
+            "form_pct": round(form, 1) if known else None,
+            "load_ratio": round(1.0 - form / 100.0, 2) if known else None,
+            "tsb_zone": form_zone(form),
+            "ctl_trend": _ctl_trend(self.ctl),
+        }
+
     # ======================
     # FACTORY
     # ======================
@@ -871,6 +938,7 @@ class TrainingLoad:
         tau_atl: int = 7,
         tau_ctl: int = 42,
         min_history: int = MIN_HISTORY_DAYS,
+        until: str | _date | None = None,
     ) -> TrainingLoad:
         """Build a TrainingLoad from a list of session dicts.
 
@@ -885,7 +953,8 @@ class TrainingLoad:
            same day (multiple activities = multiple rows with the same date).
            Activities with ``trimp=None`` contribute ``0`` to the sum.
         2. Find the earliest and latest dates across all activities.
-        3. Build a dense daily date range between them (inclusive).
+        3. Build a dense daily date range between them (inclusive), extended
+           to ``until`` if it is later.
         4. Fill rest days (no activity logged) with ``0``.
         5. Compute ATL and CTL via :func:`compute_atl` / :func:`compute_ctl`.
         6. Compute TSB via :func:`compute_tsb`, and the relative form
@@ -899,12 +968,20 @@ class TrainingLoad:
             tau_atl: ATL time constant in days (default 7).
             tau_ctl: CTL time constant in days (default 42).
             min_history: Days before the relative form is given (default 42).
+            until: Extend the series to this day with rest days, e.g. today:
+                the fatigue goes down after the last session. An earlier day
+                does not shorten the series (use :meth:`between`). ``None`` →
+                stop at the last session. Added in 0.17.0.
 
         Returns:
             A populated :class:`TrainingLoad` instance.
             Returns an empty instance when *sessions* is empty.
 
+        Raises:
+            ValueError: If ``until`` is not a valid date.
+
         """
+        end = _as_date(until) if until is not None else None
         if not sessions:
             return cls()
 
@@ -917,11 +994,13 @@ class TrainingLoad:
         for s in sessions:
             d = str(s["date"])[:10]
             all_dates_seen.add(d)
-            t = float(s["trimp"]) if s["trimp"] is not None else 0.0
+            t = 0.0 if _is_missing(s["trimp"]) else float(s["trimp"])
             trimp_by_date[d] = trimp_by_date.get(d, 0.0) + t
 
         first = _date.fromisoformat(min(all_dates_seen))
         last = _date.fromisoformat(max(all_dates_seen))
+        if end is not None:
+            last = max(last, end)
         n = (last - first).days + 1
 
         dates: list[str] = []
@@ -981,3 +1060,148 @@ class TrainingLoad:
                 "form_pct": self.form,
             }
         )
+
+
+# ======================
+# TOTALS
+# ======================
+
+
+@dataclass(frozen=True)
+class LoadTotals:
+    """Totals of a group of sessions.
+
+    Attributes:
+        load: Sum of the loads (pending sessions count as 0).
+        duration_min: Total duration in minutes, pending sessions included.
+        sessions: Number of sessions, pending ones included.
+        pending: Number of sessions without a load.
+
+    Added in 0.17.0.
+
+    """
+
+    load: float = 0.0
+    duration_min: float = 0.0
+    sessions: int = 0
+    pending: int = 0
+
+    def to_dict(self) -> dict:
+        """Return the four totals, JSON-serialisable."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class WeeklyLoad:
+    """Totals of one week, Monday to Sunday.
+
+    Attributes:
+        week_start: Monday (ISO date).
+        week_end: Sunday (ISO date).
+        total: Totals of the week.
+        by_sport: Totals per sport code, for the sports practised that week;
+            sessions without a sport are under ``"other"``.
+
+    Added in 0.17.0.
+
+    """
+
+    week_start: str
+    week_end: str
+    total: LoadTotals
+    by_sport: dict[str, LoadTotals]
+
+    def to_dict(self) -> dict:
+        """Return the week and its totals, JSON-serialisable."""
+        return asdict(self)
+
+
+def _totals(sessions: list[dict]) -> LoadTotals:
+    """Totals of these sessions (``nan`` values are missing ones)."""
+    loads = [s.get("trimp") for s in sessions]
+    durations = [s.get("duration_min") for s in sessions]
+    return LoadTotals(
+        load=math.fsum(float(v) for v in loads if not _is_missing(v)),
+        duration_min=math.fsum(float(v) for v in durations if not _is_missing(v)),
+        sessions=len(sessions),
+        pending=sum(_is_missing(v) for v in loads),
+    )
+
+
+def load_totals(sessions: list[dict], day: str | _date, days: int = 7) -> LoadTotals:
+    """Total the sessions of the last ``days`` days, ``day`` included.
+
+    Added in 0.17.0.
+
+    Args:
+        sessions: Output of ``HRVRepository.load_training_sessions()``.
+        day: Last day of the period (ISO string or ``date``).
+        days: Length of the period.
+
+    Returns:
+        The totals; all 0 without a session in the period.
+
+    Raises:
+        ValueError: If ``day`` is not a valid date or ``days`` is below 1.
+
+    """
+    if days < 1:
+        raise ValueError(f"days must be at least 1, got {days}")
+    end = _as_date(day)
+    start = end - timedelta(days=days - 1)
+    return _totals([s for s in sessions if start <= _as_date(s["date"]) <= end])
+
+
+def weekly_load(
+    sessions: list[dict], start: str | _date, end: str | _date
+) -> list[WeeklyLoad]:
+    """Total the sessions per week, overall and per sport.
+
+    Weeks are whole, Monday to Sunday: ``start`` goes back to its Monday and
+    ``end`` forward to its Sunday. A week without a session is present, with
+    totals of 0.
+
+    Added in 0.17.0.
+
+    Args:
+        sessions: Output of ``HRVRepository.load_training_sessions()``.
+        start: A day of the first week (ISO string or ``date``).
+        end: A day of the last week.
+
+    Returns:
+        One :class:`WeeklyLoad` per week, in ascending order.
+
+    Raises:
+        ValueError: If a date is invalid or ``start`` is after ``end``.
+
+    """
+    first, last = _as_date(start), _as_date(end)
+    if first > last:
+        raise ValueError(f"start ({first}) must not be after end ({last})")
+    monday = first - timedelta(days=first.weekday())
+    by_week: dict[_date, list[dict]] = {}
+    while monday <= last:
+        by_week[monday] = []
+        monday += timedelta(days=7)
+    for s in sessions:
+        day = _as_date(s["date"])
+        week = by_week.get(day - timedelta(days=day.weekday()))
+        if week is not None:
+            week.append(s)
+
+    weeks = []
+    for monday, items in by_week.items():
+        by_sport: dict[str, list[dict]] = {}
+        for s in items:
+            by_sport.setdefault(normalize_sport(s.get("sport_type")), []).append(s)
+        weeks.append(
+            WeeklyLoad(
+                week_start=str(monday),
+                week_end=str(monday + timedelta(days=6)),
+                total=_totals(items),
+                by_sport={
+                    sport: _totals(by_sport[sport]) for sport in sorted(by_sport)
+                },
+            )
+        )
+    return weeks

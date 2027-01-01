@@ -29,6 +29,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intermediate values (load factor, share of the heart rate reserve, sex coefficient), with
   `to_dict()`. Same load as `session_load`, now exported by `cardiolab`.
 
+### Added — training state on a given day, totals and weekly load (#91)
+
+* `TrainingLoad.from_sessions(…, until=day)`: extends the series with rest days, so that the
+  fatigue goes down after the last session. Without it, the series is unchanged.
+* `load_totals(sessions, day, days=7)` and `weekly_load(sessions, start, end)`: load, duration,
+  number of sessions and of pending ones, per week (Monday to Sunday) and per sport.
+* `TrainingLoad.summary()`: same as `summary_training_load()`, without pandas.
+
+### Changed — trend of CTL (#91)
+
+* `ctl_trend` is now relative: ±2 % of CTL over 7 days (`CTL_TREND_PCT`) instead of ±1 point,
+  which depended on the scale of the load method. The displayed word may change; no stored
+  value does.
+
 ### Added — recompute the training loads of a user (#90)
 
 * `recompute_training_loads(repo, user_id, dry_run=False)` → `TrainingLoadReport`: applies the
