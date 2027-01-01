@@ -156,6 +156,14 @@ longer than the records, `duration_min` is the time between the records, as befo
 chronos d'un fichier multisport s'additionnent. Si le chrono est absent, nul, ou dépasse les
 points de plus d'une minute, `duration_min` est la durée entre les points, comme avant.
 
+**EN:** Since v0.17.3 `hr_mean` and `power_mean` are weighted by time: each record counts until
+the next one. A watch in smart recording writes more records while the values change; the plain
+mean gave these moments too much weight. Pauses (more than 30 s without a record) do not count.  
+**FR :** Depuis la v0.17.3, `hr_mean` et `power_mean` sont pondérées par le temps : chaque point
+compte jusqu'au suivant. Une montre en enregistrement intelligent écrit plus de points quand les
+valeurs changent ; la moyenne simple donnait trop de poids à ces moments. Les pauses (plus de
+30 s sans point) ne comptent pas.
+
 **EN:** Since v0.6.0 the heart rate is optional (`hr_mean` / `hr_max` are `None` for a file
 recorded without it, e.g. by an indoor app), heart rate values of 0 (drop-outs) are ignored,
 and `power_mean` / `power_max` are added. The per-second samples (power, heart rate,
