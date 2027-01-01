@@ -353,6 +353,45 @@ computing ATL and CTL.
 
 ---
 
+By default the series stops at the **last session**. To know the state today, after a few
+days of rest, extend it with `until` (v0.17.0):
+
+```python
+tl = TrainingLoad.from_sessions(sessions, until="2026-12-31")
+tl.between(end="2026-12-31").summary()
+# {"atl": 25.5, "ctl": 32.5, "tsb": 7.0, "form_pct": 21.5, "load_ratio": 0.78,
+#  "tsb_zone": "fresh_detraining", "ctl_trend": "stable"}
+```
+
+`until` never shortens the series; `between(end=…)` leaves out the sessions dated after the day.
+
+**Trend of CTL** (`ctl_trend`): change over 7 days, `increasing` or `decreasing` beyond ±2 %
+(`CTL_TREND_PCT`), otherwise `stable`. This threshold is a cardiolab choice, not a published
+value. Before v0.17.0 it was ±1 point, which read differently for each load method: the same
+week could be « stable » with `hrv` and « increasing » with `rpe`.
+
+---
+
+## Totals and weekly load
+
+Added in v0.17.0.
+
+```python
+from cardiolab import load_totals, weekly_load
+
+load_totals(sessions, "2026-12-31")            # the 7 days ending on 31 December
+# LoadTotals(load=212.0, duration_min=245.0, sessions=5, pending=1)
+
+for week in weekly_load(sessions, "2026-12-01", "2026-12-31"):
+    print(week.week_start, week.total.load, week.by_sport)
+```
+
+- Weeks are whole, **Monday to Sunday**; a week without a session is present, at 0.
+- A **pending** session counts in the duration and the number of sessions, not in the load.
+- A session without a sport is under `other`.
+
+---
+
 ## Full computation flow
 
 ```
