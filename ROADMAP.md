@@ -45,6 +45,7 @@ starts once the previous one is tagged. Each item maps to one GitLab issue
 | v0.15.0 | P1 | `inspect_recording(max_beats=…)`: a recording with too many beats is refused once read, before any analysis (#81) — **ready 2026-12-21** | — | No |
 | v0.16.0 | P1 | Needs of cardioanalysis-api V-0.5.0: zones of the readiness score (#85), personal norm in `Baseline` (#86), components of the score (#87), matplotlib as an extra, `cardiolab[plots]` (#82), mandatory `user_id` to change or delete a session (#83) — **ready 2026-12-31** | — | No |
 | v0.17.0 | P1 | Needs of cardioanalysis-api V-0.6.0: date, origin and start time of training sessions (#88), missing data and explanation of a load (#89), public recalculation of loads (#90), load up to a given day and per week (#91), effect of a session (#92) — **ready 2027-01-01** | V011 | No (loads of `nan` values only) |
+| v0.17.1 | P3 | Code maintenance: training load module split, duplicates removed (#93) — **in progress** | — | No |
 
 ---
 

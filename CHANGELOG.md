@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — code maintenance, same results (#93)
+
+* `analytics/training_load.py` split into three modules: `load_methods`, `load_summaries` and
+  `training_load`, which still exports every public name. No import to change.
+* Duplicates removed: date conversions, queries reading the training sessions, gradients of the
+  tables, and best VO2max estimate (plots now use `VO2maxResult.best_estimate`).
+
 ## [0.17.0] - 2027-01-01
 
 ### Added — date, origin and start time of training sessions (#88)
