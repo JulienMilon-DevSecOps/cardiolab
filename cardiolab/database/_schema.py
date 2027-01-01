@@ -326,11 +326,22 @@ _TRAINING_SESSIONS_COLUMNS: dict[str, str] = {
     # Highest heart rate held 5 s (v0.10.0, V010) — HRmax observed in sessions
     "hr_peak": "FLOAT",
     "hr_peak_optical": "BOOLEAN",
+    # Origin and start time (v0.17.0, V011) — NULL = unknown
+    "source": "TEXT CHECK (source IS NULL OR source IN ('manual', 'file'))",
+    "start_time": "TIMESTAMPTZ",
+    # Filled by the database; NULL for the sessions saved before V011
+    "created_at": "TIMESTAMPTZ DEFAULT NOW()",
 }
 
-# Columns writable by save_training_session() (excludes activity_id, user_id, date)
+# Columns written by save_training_session() after activity_id, user_id and date
 _TRAINING_SESSIONS_DATA_COLUMNS: list[str] = [
-    c for c in _TRAINING_SESSIONS_COLUMNS if c not in ("user_id", "date")
+    c for c in _TRAINING_SESSIONS_COLUMNS if c not in ("user_id", "date", "created_at")
+]
+
+# Columns update_training_session() may change. The origin and the start time are
+# fixed: they recognise a file already imported, even after its date is corrected.
+_TRAINING_SESSIONS_UPDATE_COLUMNS: list[str] = ["date"] + [
+    c for c in _TRAINING_SESSIONS_DATA_COLUMNS if c not in ("source", "start_time")
 ]
 
 # All columns returned by load/find (activity_id first, then data columns)
@@ -345,6 +356,9 @@ _TRAINING_SESSIONS_SELECT_COLUMNS: list[str] = [
     "hr_mean",
     "hr_peak",
     "hr_peak_optical",
+    "source",
+    "start_time",
+    "created_at",
 ]
 
 
