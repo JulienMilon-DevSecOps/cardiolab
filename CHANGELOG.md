@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — mean heart rate and power of a `.fit` session (#95)
+
+* `extract_training_session_garmin()`: `hr_mean` and `power_mean` are weighted by time. With
+  smart recording, a watch writes more records while the values change, and the plain mean of
+  the records was off (1.4 bpm too low on a real ride), as was the Banister load. Pauses
+  (more than 30 s without a record) do not count. Files with regular records give the same
+  means as before. Sessions already saved are not changed.
+
 ## [0.17.2] - 2027-01-01
 
 ### Fixed — duration of a `.fit` session without its pauses (#94)

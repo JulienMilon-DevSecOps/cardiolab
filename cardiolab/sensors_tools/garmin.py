@@ -234,6 +234,9 @@ RECORD_FIELDS = ("heart_rate", "power", "cadence", "speed")
 TIMER_MARGIN_SEC = 60.0
 """Most time (s) the watch's timer may exceed the records; beyond, it is ignored."""
 
+PAUSE_GAP_SEC = 30.0
+"""Gap (s) between two records beyond which the recording was paused."""
+
 MERGE_MAX_GAP_SEC = 30.0
 """Longest gap (s) bridged by interpolation when merging two recordings."""
 
@@ -445,12 +448,16 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
           last record in minutes, pauses included; never below
           ``"duration_min"``. Added in 0.17.2.
         * ``"hr_mean"`` / ``"hr_max"`` (:class:`float` | ``None``) — mean and
-          maximum heart rate (bpm), ``None`` without heart rate.
+          maximum heart rate (bpm), ``None`` without heart rate. Since
+          0.17.3 the means are weighted by time: each record counts until
+          the next one, and the pauses (no record for more than
+          :data:`PAUSE_GAP_SEC`) do not count.
         * ``"hr_peak"`` (:class:`float` | ``None``) — highest heart rate
           held 5 s (:func:`cardiolab.analytics.hr_max.sustained_peak`), the
           value stored for the HRmax observed in sessions. Added in 0.10.0.
         * ``"power_mean"`` / ``"power_max"`` (:class:`float` | ``None``) —
-          mean and maximum power (W), ``None`` without power.
+          mean (weighted by time) and maximum power (W), ``None`` without
+          power.
         * ``"sport"`` (:class:`str`) — sport code of the reference list
           (:func:`cardiolab.sports.normalize_sport` of the FIT ``sport`` and
           ``sub_sport`` fields); ``"other"`` when the file has no sport.
@@ -470,10 +477,10 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
         "start_time": rec.start.replace(tzinfo=UTC),
         "duration_min": round(active_sec / 60.0, 2),
         "elapsed_min": round(max(rec.duration_sec, active_sec) / 60.0, 2),
-        "hr_mean": _rounded_mean(rec.heart_rate),
+        "hr_mean": _time_weighted_mean(rec.time_sec, rec.heart_rate),
         "hr_max": _finite_max(rec.heart_rate),
         "hr_peak": _held_peak(rec),
-        "power_mean": _rounded_mean(rec.power),
+        "power_mean": _time_weighted_mean(rec.time_sec, rec.power),
         "power_max": _finite_max(rec.power),
         "sport": rec.sport,
         "sport_raw": rec.sport_raw,
@@ -661,10 +668,27 @@ def _as_float(value) -> float:
     return float(value) if value is not None else np.nan
 
 
-def _rounded_mean(values: np.ndarray) -> float | None:
-    """Mean of the finite values rounded to 0.1, or ``None`` without any."""
-    ok = values[np.isfinite(values)]
-    return round(float(ok.mean()), 1) if len(ok) else None
+def _time_weighted_mean(time_sec: np.ndarray, values: np.ndarray) -> float | None:
+    """Mean of the finite values over time, rounded to 0.1 (``None`` without any).
+
+    Each value counts for the time until the next record: with smart
+    recording, a watch writes more records while the values change. Before a
+    pause (:data:`PAUSE_GAP_SEC`) and at the end, it counts for the usual
+    (median) interval of the file. The time of a missing value is left out.
+    """
+    ok = np.isfinite(values)
+    if not ok.any():
+        return None
+    weights = np.ones(len(values))
+    gaps = np.diff(time_sec)
+    usual = gaps[(gaps > 0) & (gaps <= PAUSE_GAP_SEC)]
+    if len(usual):
+        interval = float(np.median(usual))
+        weights[:-1] = np.where(gaps > PAUSE_GAP_SEC, interval, np.maximum(gaps, 0.0))
+        weights[-1] = interval
+    if weights[ok].sum() <= 0:
+        weights = np.ones(len(values))
+    return round(float(np.average(values[ok], weights=weights[ok])), 1)
 
 
 def _finite_max(values: np.ndarray) -> float | None:
