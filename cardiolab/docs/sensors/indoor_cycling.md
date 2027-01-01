@@ -189,7 +189,7 @@ from cardiolab.sensors_tools import (
 
 # Session summary — set-up A or B (heart rate optional since 0.6.0)
 session = extract_training_session_garmin("2026-11-05_ride.fit")
-# {'duration_min': 83.6, 'hr_mean': 128.1, 'hr_max': 161.0,
+# {'duration_min': 83.6, 'elapsed_min': 83.6, 'hr_mean': 128.1, 'hr_max': 161.0,
 #  'power_mean': 145.3, 'power_max': 484.0, 'sport': 'cycling', ...}
 
 # Per-second samples: power, heart rate, cadence, speed
