@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.3] - 2027-01-01
+
 ### Fixed — mean heart rate and power of a `.fit` session (#95)
 
 * `extract_training_session_garmin()`: `hr_mean` and `power_mean` are weighted by time. With

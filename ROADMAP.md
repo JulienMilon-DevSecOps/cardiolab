@@ -47,7 +47,7 @@ starts once the previous one is tagged. Each item maps to one GitLab issue
 | v0.17.0 | P1 | Needs of cardioanalysis-api V-0.6.0: date, origin and start time of training sessions (#88), missing data and explanation of a load (#89), public recalculation of loads (#90), load up to a given day and per week (#91), effect of a session (#92) — **ready 2027-01-01** | V011 | No (loads of `nan` values only) |
 | v0.17.1 | P3 | Code maintenance: training load module split, duplicates removed, examples and notebooks fixed (#93) — **ready 2027-01-01** | — | No |
 | v0.17.2 | P1 | Duration of a `.fit` session without its pauses, before the release of cardioanalysis-api V-0.6.0 (#94) — **ready 2027-01-01** | — | No (sessions already saved keep their duration) |
-| v0.17.3 | P1 | Mean heart rate and power of a `.fit` session weighted by time, before the release of cardioanalysis-api V-0.6.0 (#95) — **in progress** | — | No (sessions already saved keep their means) |
+| v0.17.3 | P1 | Mean heart rate and power of a `.fit` session weighted by time, before the release of cardioanalysis-api V-0.6.0 (#95) — **ready 2027-01-01** | — | No (sessions already saved keep their means) |
 
 ---
 
