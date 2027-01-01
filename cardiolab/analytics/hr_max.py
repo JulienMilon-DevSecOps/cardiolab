@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from cardiolab._values import iso_day
 from cardiolab.analytics.zones import five_zones_from_hr_max
 
 HR_MAX_SOURCES: tuple[str, ...] = ("provided", "tanaka", "field_test", "observed")
@@ -364,7 +365,7 @@ def observed_from_peaks(
             best[s_sport] = ObservedHRMax(
                 sport=s_sport,
                 hr_max=float(peak),
-                date=str(date)[:10] if date is not None else None,
+                date=iso_day(date) if date is not None else None,
                 session_id=s.get("activity_id") or s.get("session_id"),
                 optical=optical,
             )

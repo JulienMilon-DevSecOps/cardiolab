@@ -13,6 +13,7 @@ from matplotlib.figure import Figure
 
 from cardiolab.analytics.trends import (
     _metric_series,
+    _to_day,
     detect_sustained_decline,
     trend_line,
 )
@@ -33,10 +34,6 @@ TREND_COLORS: dict[str, str] = {
 """Colour of the trend line for each label."""
 
 _REQUIRED = ("date", "mahalanobis", "threshold", "is_anomaly", "status")
-
-
-def _day(value) -> date:
-    return value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
 
 
 def _p_text(p: float) -> str:
@@ -108,7 +105,7 @@ def plot_anomaly_timeline(
     if len(report) == 0:
         raise ValueError("The report has no session to plot.")
 
-    days = [_day(d) for d in report["date"]]
+    days = [_to_day(d) for d in report["date"]]
     dist = report["mahalanobis"].to_numpy(dtype=float)
     thr = report["threshold"].to_numpy(dtype=float)
     status = list(report["status"])
@@ -268,7 +265,7 @@ def _dated_pairs(series, metric: str) -> list[tuple[date, float]]:
             continue
         value = float(value)
         if math.isfinite(value):
-            pairs.append((_day(day), value))
+            pairs.append((_to_day(day), value))
     return sorted(pairs, key=lambda p: p[0])
 
 
@@ -326,7 +323,7 @@ def plot_trend_overlay(
         raise ValueError("Give at least one window (None = the whole series).")
     pairs = _dated_pairs(series, metric)
     if end is not None:
-        last = _day(end)
+        last = _to_day(end)
         pairs = [p for p in pairs if p[0] <= last]
     if not pairs:
         raise ValueError("No dated value to plot.")

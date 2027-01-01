@@ -140,12 +140,7 @@ def gradient_bad(
     cmap: str = "RdYlGn_r",
 ) -> pd.Styler:
     """Apply a green → yellow → red gradient: lower values are better."""
-    existing = [c for c in cols if c in styler.data.columns]
-    if existing:
-        styler = styler.background_gradient(
-            subset=existing, cmap=cmap, vmin=vmin, vmax=vmax
-        )
-    return styler
+    return gradient_good(styler, cols, vmin=vmin, vmax=vmax, cmap=cmap)
 
 
 def highlight_category(

@@ -583,6 +583,26 @@ class _SessionsMixin:
 
     # ── Training sessions — read ──────────────────────────────────────────
 
+    def _select_sessions(
+        self, where: str, params: tuple, order: str = "date"
+    ) -> list[dict]:
+        """Sessions matching a condition (constant SQL), sorted by ``order`` then id."""
+        query = sql.SQL(
+            "SELECT {sel} FROM {table}\n"
+            "WHERE {where}\n"
+            "ORDER BY {order} ASC, activity_id ASC;"
+        ).format(
+            sel=sql.SQL(", ").join(
+                sql.Identifier(c) for c in _TRAINING_SESSIONS_SELECT_COLUMNS
+            ),
+            table=sql.Identifier(self.training_sessions_table_name),
+            where=sql.SQL(where),
+            order=sql.Identifier(order),
+        )
+        with self._conn_or_raise().cursor() as cur:
+            cur.execute(query, params)
+            return [_session_from_row(row) for row in cur.fetchall()]
+
     def load_training_session(self, user_id: str, activity_id: str) -> dict | None:
         """Load one training activity of a user. Added in 0.17.0.
 
@@ -602,18 +622,10 @@ class _SessionsMixin:
 
         """
         _check_user_id(user_id)
-        query = sql.SQL(
-            "SELECT {sel} FROM {table} WHERE user_id = %s AND activity_id = %s;"
-        ).format(
-            sel=sql.SQL(", ").join(
-                sql.Identifier(c) for c in _TRAINING_SESSIONS_SELECT_COLUMNS
-            ),
-            table=sql.Identifier(self.training_sessions_table_name),
+        rows = self._select_sessions(
+            "user_id = %s AND activity_id = %s", (user_id, activity_id)
         )
-        with self._conn_or_raise().cursor() as cur:
-            cur.execute(query, (user_id, activity_id))
-            row = cur.fetchone()
-        return _session_from_row(row) if row is not None else None
+        return rows[0] if rows else None
 
     def load_training_sessions(self, user_id: str) -> list[dict]:
         """Load all training activities for a user, sorted by date then activity_id.
@@ -635,22 +647,7 @@ class _SessionsMixin:
             psycopg2.Error: If the query fails.
 
         """
-        sel = sql.SQL(", ").join(
-            sql.Identifier(c) for c in _TRAINING_SESSIONS_SELECT_COLUMNS
-        )
-        query = sql.SQL(
-            "SELECT {sel}\n"
-            "FROM {table}\n"
-            "WHERE user_id = %s\n"
-            "ORDER BY date ASC, activity_id ASC;"
-        ).format(
-            sel=sel,
-            table=sql.Identifier(self.training_sessions_table_name),
-        )
-        with self._conn_or_raise().cursor() as cur:
-            cur.execute(query, (user_id,))
-            rows = cur.fetchall()
-        return [_session_from_row(row) for row in rows]
+        return self._select_sessions("user_id = %s", (user_id,))
 
     def observed_hr_max(
         self,
@@ -719,25 +716,8 @@ class _SessionsMixin:
             psycopg2.Error: If the query fails.
 
         """
-        sel = sql.SQL(", ").join(
-            sql.Identifier(c) for c in _TRAINING_SESSIONS_SELECT_COLUMNS
-        )
         sport_type = validate_sport(sport_type)
+        where, params = "user_id = %s AND date = %s", (user_id, date)
         if sport_type is not None:
-            query = sql.SQL(
-                "SELECT {sel} FROM {table}\n"
-                "WHERE user_id = %s AND date = %s AND sport_type = %s\n"
-                "ORDER BY sport_type ASC, activity_id ASC;"
-            ).format(sel=sel, table=sql.Identifier(self.training_sessions_table_name))
-            params: tuple = (user_id, date, sport_type)
-        else:
-            query = sql.SQL(
-                "SELECT {sel} FROM {table}\n"
-                "WHERE user_id = %s AND date = %s\n"
-                "ORDER BY sport_type ASC, activity_id ASC;"
-            ).format(sel=sel, table=sql.Identifier(self.training_sessions_table_name))
-            params = (user_id, date)
-        with self._conn_or_raise().cursor() as cur:
-            cur.execute(query, params)
-            rows = cur.fetchall()
-        return [_session_from_row(row) for row in rows]
+            where, params = where + " AND sport_type = %s", (*params, sport_type)
+        return self._select_sessions(where, params, order="sport_type")

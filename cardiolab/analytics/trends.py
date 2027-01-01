@@ -41,6 +41,7 @@ import numpy as np
 from scipy.stats import linregress
 from scipy.stats import t as student_t
 
+from cardiolab._values import iso_day
 from cardiolab.analytics.baseline import Baseline
 
 MIN_POINTS = 5
@@ -450,14 +451,14 @@ def trend_report(history, metric: str = "score"):
             "Install it with: pip install cardiolab[analysis]"
         ) from exc
 
-    series = sorted(_metric_series(history, metric), key=lambda p: str(p[0])[:10])
+    series = sorted(_metric_series(history, metric), key=lambda p: iso_day(p[0]))
     rows = []
     for day, value in series:
         week = linear_trend(series, 7, end=day)
         month = linear_trend(series, 30, end=day)
         rows.append(
             {
-                "date": str(day)[:10],
+                "date": iso_day(day),
                 metric: value,
                 "slope_7d": week.slope,
                 "slope_30d": month.slope,
