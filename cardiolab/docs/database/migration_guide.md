@@ -72,6 +72,7 @@ conn.close()
 | `V008__autonomic_tests.sql` | v0.8.0 | Adds `hrv_autonomic_tests` (Ewing battery: deep breathing heart rate difference and E/I ratio, Valsalva ratio, 30:15 ratio, interpretations — one row per day, any test may be missing) |
 | `V009__hr_max.sql` | v0.10.0 | Adds `hrv_hr_max_tests` (HRmax field test: highest heart rate held 5 s, sport, final effort, plateau, sensor, status) and `user_profiles.hr_max_source` (`provided` / `tanaka` / `field_test` / `observed`) |
 | `V010__session_hr_peak.sql` | v0.10.0 | Adds `hr_peak` (highest heart rate held 5 s) and `hr_peak_optical` to `hrv_training_sessions` — the HRmax observed in sessions read from the database (`HRVRepository.observed_hr_max`) |
+| `V011__session_source_start_time.sql` | v0.17.0 | Adds `source` (`manual` / `file`), `start_time` and `created_at` to `hrv_training_sessions`, and a unique index on `(user_id, start_time)` — a file already imported is recognised ([training sessions](../training_load/training_sessions.md)). Existing sessions keep `NULL`. **Required before using v0.17.0**, which reads these columns |
 
 > **Development databases only** — the `hr_max_source` column was added to V006
 > before the v0.5.0 release. A database that applied an earlier V006 (from the

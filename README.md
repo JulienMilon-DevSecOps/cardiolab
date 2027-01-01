@@ -271,7 +271,8 @@ with HRVRepository.from_env() as repo:     # connection settings from environmen
 ```
 
 Raw intervals are kept, so when a release improves a calculation, `reprocess_sessions()`
-recomputes the whole history (dry run first). A failed recording is removed with
+recomputes the whole history (dry run first). A training file already imported is recognised
+by its start time. A failed recording is removed with
 `delete_measurement(user_id, "resting", date)`; all of a user's data with
 `delete_user_data(user_id)`.
 → [`docs/database/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/database)
