@@ -145,6 +145,9 @@ class FitRecords:
         speed: Speed (m/s; ``enhanced_speed`` when present).
         sport: Sport code of the reference list (``"other"`` if absent).
         sport_raw: FIT ``sport`` value as read, for diagnosis.
+        timer_sec: Time of the watch's timer (s), pauses excluded, as written
+            in the file; ``None`` without a usable value, and for merged
+            recordings. Added in 0.17.2.
 
     """
 
@@ -156,6 +159,7 @@ class FitRecords:
     speed: np.ndarray
     sport: str = "other"
     sport_raw: str | None = None
+    timer_sec: float | None = None
 
     @property
     def duration_sec(self) -> float:
@@ -220,11 +224,15 @@ def parse_fit_records(filepath: str | Path) -> FitRecords:
         )
     records.sport = normalize_sport(content.sport, content.sub_sport)
     records.sport_raw = content.sport
+    records.timer_sec = content.timer_sec
     return records
 
 
 RECORD_FIELDS = ("heart_rate", "power", "cadence", "speed")
 """Series of :class:`FitRecords`, in the order :func:`merge_fit_records` fills them."""
+
+TIMER_MARGIN_SEC = 60.0
+"""Most time (s) the watch's timer may exceed the records; beyond, it is ignored."""
 
 MERGE_MAX_GAP_SEC = 30.0
 """Longest gap (s) bridged by interpolation when merging two recordings."""
@@ -409,9 +417,9 @@ def align_from_anchors(
 def extract_training_session_garmin(filepath: str | Path) -> dict:
     """Extract a training session summary from a Garmin FIT file.
 
-    Reads ``record`` messages (sampled at ~1 Hz) to compute the session
-    duration, heart rate and power statistics, and the ``session`` /
-    ``sport`` messages for the activity sport.
+    Reads ``record`` messages (sampled at ~1 Hz) to compute heart rate and
+    power statistics, and the ``session`` / ``sport`` messages for the
+    duration and the sport of the activity.
 
     Since 0.6.0 the heart rate is optional: a file without it (indoor app
     recording power only, watch not paired) gives ``hr_mean = None`` — the
@@ -427,8 +435,15 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
         * ``"start_time"`` (:class:`~datetime.datetime`) — time of the first
           record, in UTC **with its time zone**. Saved with the session, it
           recognises a file already imported. Added in 0.17.0.
-        * ``"duration_min"`` (:class:`float`) — total duration in minutes,
-          derived from the first and last ``timestamp`` fields.
+        * ``"duration_min"`` (:class:`float`) — time of the watch's timer in
+          minutes, **pauses excluded** (since 0.17.2); summed over the
+          sessions of a multisport file. Without a usable timer, time between
+          the first and the last record. The timer is not usable when it is
+          missing (even in one of several sessions), zero, or longer than the
+          records by more than :data:`TIMER_MARGIN_SEC`.
+        * ``"elapsed_min"`` (:class:`float`) — time between the first and the
+          last record in minutes, pauses included; never below
+          ``"duration_min"``. Added in 0.17.2.
         * ``"hr_mean"`` / ``"hr_max"`` (:class:`float` | ``None``) — mean and
           maximum heart rate (bpm), ``None`` without heart rate.
         * ``"hr_peak"`` (:class:`float` | ``None``) — highest heart rate
@@ -450,9 +465,11 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
 
     """
     rec = parse_fit_records(filepath)
+    active_sec = _active_duration(rec)
     return {
         "start_time": rec.start.replace(tzinfo=UTC),
-        "duration_min": round(rec.duration_sec / 60.0, 2),
+        "duration_min": round(active_sec / 60.0, 2),
+        "elapsed_min": round(max(rec.duration_sec, active_sec) / 60.0, 2),
         "hr_mean": _rounded_mean(rec.heart_rate),
         "hr_max": _finite_max(rec.heart_rate),
         "hr_peak": _held_peak(rec),
@@ -466,6 +483,30 @@ def extract_training_session_garmin(filepath: str | Path) -> dict:
 # ======================
 # INTERNAL HELPERS
 # ======================
+
+
+def _active_duration(rec: FitRecords) -> float:
+    """Time of the watch's timer (s), or of the records when it is not usable.
+
+    A timer cannot run longer than the activity: a larger value is wrong, or
+    comes from a repeated ``session`` message.
+    """
+    timer = rec.timer_sec
+    if timer is None or timer > rec.duration_sec + TIMER_MARGIN_SEC:
+        return rec.duration_sec
+    return timer
+
+
+def _total_timer(timers: list) -> float | None:
+    """Sum of the timers of the ``session`` messages (s).
+
+    ``None`` without a session, or when one of them has no positive timer:
+    the sum would be too short.
+    """
+    values = [_as_float(t) for t in timers]
+    if not values or not all(math.isfinite(v) and v > 0 for v in values):
+        return None
+    return sum(values)
 
 
 def _held_peak(rec: FitRecords) -> float | None:
@@ -484,10 +525,11 @@ class _FitContent:
     records: FitRecords | None
     sport: str | None
     sub_sport: str | None
+    timer_sec: float | None
 
 
 def _read_fit(filepath: str | Path) -> _FitContent:
-    """Read the beat intervals, the records and the sport of a FIT file.
+    """Read the beat intervals, records, sport and timer of a FIT file.
 
     The file is read once. Its CRC is checked: a truncated or corrupted file
     raises ``ValueError`` instead of giving part of its content.
@@ -506,6 +548,7 @@ def _read_fit(filepath: str | Path) -> _FitContent:
     intervals: list[float] = []
     rows: list[tuple] = []
     sports: dict[str, tuple[str, str | None]] = {}
+    timers: list = []  # one per session message
     try:
         with _fitdecode.FitReader(
             str(filepath), check_crc=_fitdecode.CrcCheck.ENABLED
@@ -519,9 +562,11 @@ def _read_fit(filepath: str | Path) -> _FitContent:
                     row = _record_row(frame)
                     if row is not None:
                         rows.append(row)
-                elif frame.name in ("session", "sport") and frame.name not in sports:
+                elif frame.name in ("session", "sport"):
+                    if frame.name == "session":
+                        timers.append(_value(frame, "total_timer_time"))
                     sport = _value(frame, "sport")
-                    if sport is not None:
+                    if sport is not None and frame.name not in sports:
                         sub_sport = _value(frame, "sub_sport")
                         sports[frame.name] = (
                             str(sport),
@@ -535,7 +580,9 @@ def _read_fit(filepath: str | Path) -> _FitContent:
 
     # The session message describes the activity; the sport message is a fallback
     sport, sub_sport = sports.get("session") or sports.get("sport") or (None, None)
-    return _FitContent(intervals, _records(rows), sport, sub_sport)
+    return _FitContent(
+        intervals, _records(rows), sport, sub_sport, _total_timer(timers)
+    )
 
 
 def _value(frame, name: str):
