@@ -14,10 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Duplicates removed: date conversions, queries reading the training sessions, gradients of the
   tables, and best VO2max estimate (plots now use `VO2maxResult.best_estimate`).
 
-### Fixed — examples (#93)
+### Fixed — examples and notebooks (#93)
 
 * `02_feed_database.py`: files named `YYYY-MM-DD HH-MM-SS.txt` were refused by PostgreSQL.
 * `03_load_and_analyze.py`: no longer stops when there are too few sessions for a trend.
+* Notebooks 01, 03, 04, 05 and 08 use the sample recordings of the package when
+  `datasets/raw/` holds no file of yours, instead of failing.
 
 ## [0.17.0] - 2027-01-01
 
