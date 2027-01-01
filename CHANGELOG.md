@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intermediate values (load factor, share of the heart rate reserve, sex coefficient), with
   `to_dict()`. Same load as `session_load`, now exported by `cardiolab`.
 
+### Added — effect of a session (#92)
+
+* `session_effect(sessions, activity_id)` → `SessionEffect`: ATL, CTL, TSB, relative form and
+  zone of the day of the session, without it and with it. `None` for a pending session.
+
 ### Added — training state on a given day, totals and weekly load (#91)
 
 * `TrainingLoad.from_sessions(…, until=day)`: extends the series with rest days, so that the

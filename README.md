@@ -198,7 +198,8 @@ The other protocols follow the same pattern: one function, one result dataclass 
 * **Training load** — the load of each session (session RPE, heart rate or readiness
   based), then fatigue (ATL, 7 days), fitness (CTL, 42 days) and freshness in % of fitness,
   with zones: `TrainingLoad.from_sessions()`. `explain_session_load()` details a load, or
-  what it still needs; `weekly_load()` gives the totals per week and per sport.
+  what it still needs; `weekly_load()` gives the totals per week and per sport,
+  `session_effect()` what a session changes in fatigue, fitness and freshness.
   → [`docs/training_load/`](https://gitlab.com/project-jmilon-devsecops/cardioanalysis/core/cardiolab/-/tree/main/cardiolab/docs/training_load)
 
 ---
