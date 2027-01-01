@@ -4,7 +4,7 @@ A minimal encoder of the FIT protocol (Garmin's binary activity format): a
 file header, then definition and data messages, then a CRC. It writes the
 messages cardiolab reads: ``file_id``, ``record`` (time, heart rate, power,
 cadence, speed), ``hrv`` (beat intervals), ``session`` and ``sport`` (sport
-and sub-sport). The files are read by the real FIT reader, as the users'
+and sub-sport, and the timer of a session). The files are read by the real FIT reader, as the users'
 files are.
 """
 
@@ -125,6 +125,7 @@ def fit_file(
     records: list[dict] | None = None,
     session: tuple[str | int | None, str | int | None] | None = None,
     sport_msg: tuple[str | int | None, str | int | None] | None = None,
+    timers: list[float | None] | None = None,
     start: datetime = START,
 ) -> bytes:
     """Return a FIT activity file.
@@ -138,6 +139,9 @@ def fit_file(
         session: ``(sport, sub_sport)`` of a ``session`` message, as names of
             :data:`SPORTS` / :data:`SUB_SPORTS` or profile numbers.
         sport_msg: Same, for a ``sport`` message.
+        timers: ``total_timer_time`` (s) of the ``session`` messages, one
+            message each; ``None`` writes the field as invalid. Without
+            ``timers``, ``session`` is written once without this field.
         start: Time of the ``file_id`` message (UTC).
 
     """
@@ -159,16 +163,18 @@ def fit_file(
                 (1, _ENUM, 1, _enum(SUB_SPORTS, sub)),
             ],
         )
-    if session is not None:
-        sport, sub = session
-        w.message(
-            18,
-            [
-                (253, _UINT32, 1, _stamp(start)),
-                (5, _ENUM, 1, _enum(SPORTS, sport)),
-                (6, _ENUM, 1, _enum(SUB_SPORTS, sub)),
-            ],
-        )
+    if session is not None or timers is not None:
+        sport, sub = session or (None, None)
+        fields = [
+            (253, _UINT32, 1, _stamp(start)),
+            (5, _ENUM, 1, _enum(SPORTS, sport)),
+            (6, _ENUM, 1, _enum(SUB_SPORTS, sub)),
+        ]
+        if timers is None:
+            w.message(18, fields)
+        for timer in timers or []:
+            value = _UINT32[2] if timer is None else round(timer * 1000)
+            w.message(18, [*fields, (8, _UINT32, 1, value)])
     header = struct.pack("<BBHI4s", 14, 0x20, 2132, len(w.body), b".FIT")
     header += struct.pack("<H", _crc(header))
     data = header + w.body
