@@ -168,7 +168,7 @@ Only when the athlete accepts:
 with HRVRepository.from_env() as repo:
     repo.save_hr_max_test(res, user_id)                       # the test is always stored
     repo.update_user_profile(user_id, hr_max=189, hr_max_source="field_test")
-    # then reprocess_sessions(...) if p.changes["reprocess_load"]
+    # then recompute_training_loads(repo, user_id) if p.changes["reprocess_load"]
 ```
 
 Storage: table `hrv_hr_max_tests` and column `user_profiles.hr_max_source`, migration

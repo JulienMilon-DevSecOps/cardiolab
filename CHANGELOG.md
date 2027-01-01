@@ -29,6 +29,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intermediate values (load factor, share of the heart rate reserve, sex coefficient), with
   `to_dict()`. Same load as `session_load`, now exported by `cardiolab`.
 
+### Added — recompute the training loads of a user (#90)
+
+* `recompute_training_loads(repo, user_id, dry_run=False)` → `TrainingLoadReport`: applies the
+  stored profile (load method, main protocol, heart rates, sex) to every session, from the
+  stored readiness scores. Nothing is analysed again and nothing is committed.
+* `HRVRepository.update_training_loads(user_id, loads)` and
+  `load_readiness_scores(user_id, protocol)`: one query each.
+
+### Fixed — loads cleared by a reprocessing (#90)
+
+* `reprocess_sessions` cleared the `hrv` loads of a user **without any raw recording** of the
+  main protocol (Apple Health import only): the stored scores are now used.
+
 ### Fixed — training load of a `nan` value (#89)
 
 * **A `nan` heart rate gave the maximal Banister load.** `session_load` now treats `nan` and
