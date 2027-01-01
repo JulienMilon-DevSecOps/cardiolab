@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
 ### Added — date, origin and start time of training sessions (#88)
 
 * **Migration V011, required before using this version**: `source` (`manual` / `file`),
